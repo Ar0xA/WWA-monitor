@@ -1,61 +1,126 @@
 # <img src="icon.png" width="38" alt=""> WWA-monitor
 
-**Find the next WWA station to work.** See which band and mode to try, with stations your radio has heard at the top. Built for the [January 2027 World Wide Award](https://hamaward.cloud/wwa/award) with C# and Avalonia.
+Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you can still work today. See **where to tune, which mode to use and who you can hear**. WWA-monitor combines HamAward activity with your local decodes and logbooks.
 
-[Download for Windows and Linux](https://github.com/Ar0xA/WWA-monitor/releases) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
+**[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases)** · [Quick start](#quick-start) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
 
-![WWA-monitor showing locally heard FT8 and FT2 stations on 40 metres above other active bands](screenshot.png)
+![WWA-monitor showing three locally heard opportunities on 40 m, with FT8 and FT2 on separate rows](screenshot.png)
 
-The green dots in this example show GB2WWA on both FT8 and FT2, plus IR1WWA on FT8. Choose **Heard only** to focus on signals decoded at your station.
+On **40 m**, this station heard GB2WWA on both FT8 and FT2, plus IR1WWA on FT8. That's three scoring opportunities from two activators.
 
-## Updates
+## Quick start
 
-At startup the app checks public GitHub releases, including betas. **Update now** opens the release in your browser. Download the matching archive and extract it after closing the old version. **Skip this version** dismisses just that release. A newer release will appear again. The app never installs updates automatically.
+1. **Download and extract** the [latest release](https://github.com/Ar0xA/WWA-monitor/releases). Choose **x64** for most Intel or AMD computers, or **ARM64** for Windows on Arm or 64-bit ARM Linux. Run `WWA-monitor.exe` on Windows or `./WWA-monitor` on Linux. The .NET runtime is included.
+2. **Check your logs** in **Options → Log files**. Confirm the detected WS or WSJT-X files. Use **Add files** to include other loggers. Select logs for the same hunter callsign.
+3. **Choose your shortcuts** in **Options → Bands & modes**. Pick the bands and modes you use, then click **Save**. Toggle them on the main screen as you operate.
+4. **Choose a station.** Start with **By band** to see where to tune. Switch to **By call** to find every active band and mode for a callsign. Click a call to copy it.
 
-## Getting started
+| File | What it tells WWA-monitor |
+| --- | --- |
+| `.adi` or `.adif` | Which contacts you've logged. Multiple logs are combined and duplicates count once. |
+| `ALL.TXT` | Which activators your receiver decoded in the last three minutes. Optional for the main list. |
 
-Run WWA-monitor.exe on Windows. On Linux, extract the archive and run ./WWA-monitor from a desktop session with X11 or XWayland, fontconfig and the usual .NET system libraries. The releases include .NET 8. Choose ARM64 or x64 to match your processor.
+## Reading the display
 
-1. Open **Options → Log files**. Confirm the selected WS and WSJT-X files. Use **Add files** to select any number of .adi or .adif files, including exports from other loggers. Repeat for other folders. Use logs for the same hunter callsign. The app combines all checked files. Named profiles are off by default.
-2. In **Options → Bands & modes**, choose your quick buttons. **Digital** includes FT8, FT4, FT2, RTTY and PSK. **All** adds CW and SSB. The available bands are 80, 40, 20, 15 and 10 m. Uncheck **Light theme** for dark mode. Save your choices.
-3. Toggle the main buttons to narrow the list. Use **By band** to see who is on each band and mode, or **By call** to find every active combination for a station. Click a callsign or combination to copy the callsign, or focus it and press Enter or Ctrl+C. **A− / A+** adjust list text from 11 to 24. Click the number to reset to 14. **Pin** keeps the window on top.
-4. Bands and modes with unworked local signals come first. A green stripe marks those bands. Callsigns line up in columns and each mode starts on its own row. The local count shows visible band and mode combinations. A **green dot** means a recent local RX decode from the activator in an enabled ALL.TXT file. Hover for dial frequency, signal and UTC time. An unmarked call means the station is listed by HamAward without a recent local decode. Reception at your location is not guaranteed.
+| Indicator or control | Meaning |
+| --- | --- |
+| Green stripe and **●** | Your station heard an unworked activator on this band. The dot identifies the call. Hover for frequency, signal and UTC time. |
+| Plain callsign | HamAward reports activity, but there's no recent local decode for this combination. |
+| **Heard only** | Show only recent local decodes. |
+| **Show worked** and **✓** | Bring back active combinations already logged today. A tick marks each one. |
 
-## WS and WSJT-X callsign highlights
+Use **A− / A+** to change list text size. Click the number to reset it to 14. **Pin** keeps the window on top. Switch between light and dark themes in **Options → Bands & modes**.
 
-In **Options → WS / WSJT-X Highlighting**, enable highlighting and select a loopback UDP port. With GridTracker2, keep WS or WSJT-X sending to GridTracker and use its Forward UDP Messages destination (normally 127.0.0.1 port 2238). For a direct connection, match the output port (default 2237) and make sure no other app occupies it. Enable UDP requests in the receiving app.
+## WS and WSJT-X highlighting
 
-Black on bright yellow in the Band Activity pane means a recent decode from an activator unworked today on that exact band and mode. The monitor uses the status of each decoder and enabled ADIF logs independently of the display filters. Leave Hide worked today and the orange Wanted highlight off in WS to avoid conflicts. A filtered decode cannot be made visible by this feature.
+**Black text on bright yellow** in Band Activity means the activator is still unworked today on the decoder's current band and mode.
 
-The monitor sends only Highlight Callsign messages for the latest period. Earlier lines keep their colors after a contact. No band changes, replies, transmit commands or log edits are sent. The connection status reports sent requests. Neither app acknowledges the rendered color.
+![WS Band Activity showing SN2WWA highlighted in yellow on the third CQ line](ws-highlight.png)
 
-## Checking WS and WSJT-X
+In this WS example, **SN2WWA** is the activator calling CQ. Only its callsign is highlighted.
 
-Click **Check settings** to read saved profiles. **Choose file** adds .ini or .conf files for this check only. **Recheck** reads the latest saved values. The checker never saves radio settings. Running apps may have unsaved changes. Each file is checked for its current profile only.
+### Set up highlighting
 
-For a daily reset, disable hiding previously worked stations on the band and including yesterday. Hiding stations worked today resets at midnight UTC but hides the whole callsign. For all scoring opportunities, leave that filter off and let WWA-monitor handle the band and mode. Check custom WWA highlight history separately in the WSJT-X filter editor. Choose Today (UTC), Receive band and Receive mode. Review any CQ-only, geographic or list filters too.
+1. In WWA-monitor, open **Options → WS / WSJT-X Highlighting** and enable **Highlight unworked activators in WS and WSJT-X**.
+2. Choose the connection that matches your setup.
 
-This is a diagnostic for known filter formats. It cannot certify live reception, evaluate every custom condition or confirm a QSO with the award service.
+| Setup | Where the decoder sends UDP | WWA-monitor listening port |
+| --- | --- | --- |
+| Direct | WS or WSJT-X sends to `127.0.0.1:2237` | **Direct · 2237** |
+| GridTracker2 | Keep the decoder connected to GridTracker. Enable **Forward UDP Messages** in GridTracker to `127.0.0.1:2238`. | **GridTracker · 2238** |
+| Custom | Use `127.0.0.1` and your chosen destination port. | Enter that port manually. |
 
-## Scoring and updates
+3. Enable **Accept UDP requests** in WS or WSJT-X. Save your changes in WWA-monitor.
+4. Look under **Connection** for the decoder, band and mode. After a match, it shows the last highlight request sent.
 
-The [2027 rules, sections 4–7](https://hamaward.cloud/wwa/rules) give credit once per UTC day for each activator, band and mode. For example, after a 20 m FT8 QSO, 20 m FT4 and 40 m FT8 remain available. FT8, FT4 and FT2 earn 2 points each, SSB, RTTY and PSK earn 5, and CW earns 10. The optional whole-station filter hides extra opportunities and is off by default.
+### Does it work outside CQ?
 
-The count represents active combinations matching your filters. Worked status is estimated from your local ADIF records using QSO_DATE, CALL, BAND or FREQ and MODE or SUBMODE. It resets at 00:00 UTC. Duplicate contacts count once. **Show worked** brings back active matches with a check mark. This is not an official score or confirmation service.
+**Yes.** WWA-monitor checks who sent the message. These examples assume SN2WWA is still unworked on this band and mode.
 
-HamAward's public OnAir page is checked about once per minute. A feed outage is marked in the footer and online results expire after three minutes. The website may change. Local detection checks the most recent 512 KiB of each enabled ALL.TXT file, with a three-minute window. Incoming contacts and changes to log files are checked about every four seconds. The app never writes to the logs, uploads them or controls the radio.
+| Decode | Highlight SN2WWA? |
+| --- | --- |
+| `CQ SN2WWA JO93` | Yes. SN2WWA is calling CQ. |
+| `PA0ABC SN2WWA -10` | Yes. SN2WWA is sending a report. |
+| `SN2WWA PA0ABC -10` | No. PA0ABC is calling SN2WWA. |
+| `CQ WWA PA0ABC JO22` | No. PA0ABC is looking for an activator. |
 
-On Windows the app searches the Local AppData folder. On Linux it searches XDG_DATA_HOME and ~/.local/share for WS, WSJT-X and named profiles. Preferences are stored in WWA-monitor/settings.json under the system application data directory. Remove in the file list only removes a reference.
+Turn off **CQ only** to see exchanges as well. The monitor checks each decoder separately using all enabled ADIF logs. Main-window filters do not limit UDP highlighting.
 
-## Activator list
+Highlights apply to the latest decode period. Earlier lines keep their colors after you log a contact. The monitor sends only callsign colors. It never changes bands, starts a transmission or edits your logs.
 
-At startup and every hour, the app checks the public [HamAward Teams page](https://hamaward.cloud/wwa/teams) for January 2027. Under **Options → Activators** you can view the list and choose hourly, midnight UTC or startup-only checks. Only team callsigns count. Operator callsigns are excluded. Hover over the activator count in the footer to see when the list was checked.
+## What counts as worked today?
 
-The app validates the event, team count, callsigns and overlap with the original list before replacing its local copy. When the roster changes, the previous list is retained. If the check fails, the app waits until the next scheduled check and continues using its last good list. On startup it tries activators-2027-01.json, its .previous backup, then the original list built into the app. No login or separate download is required.
+The [January 2027 WWA rules, sections 4–7](https://hamaward.cloud/wwa/rules) give credit once per **activator, band, mode and UTC day**. After you log 20 m FT8, you can still work the same call on 20 m FT4 or 40 m FT8. All combinations reset at **00:00 UTC**.
 
-## Development
+| Modes | Points per eligible contact |
+| --- | ---: |
+| FT8, FT4, FT2 | 2 |
+| RTTY, PSK, SSB | 5 |
+| CW | 10 |
 
-Use a .NET 8 or later SDK. From the repository folder run
+The event bands are **80, 40, 20, 15 and 10 m**. The **Digital** preset includes FT8, FT4, FT2, RTTY and PSK. Choose **All** to include CW and SSB.
+
+Leave **Hide the entire station after the first contact today** off to see every remaining opportunity. The monitor estimates worked status from your logs. HamAward determines official credit.
+
+## Troubleshooting
+
+| Problem | What to check |
+| --- | --- |
+| A station appears in WWA-monitor but not in Band Activity | Your decoder may hide messages that still appear in `ALL.TXT`. Check **CQ only**, geographic filters and call lists. Highlighting cannot reveal a hidden line. |
+| A station disappears after working it on another band | Disable **Hide stations worked today** and **Hide stations worked before on band** in the decoder. Check the whole-station option in WWA-monitor too. |
+| No yellow callsigns | Check the UDP port, **Accept UDP requests** and at least one current ADIF log. In WS, disable **Highlight orange** if it overrides yellow. The connection status confirms a request was sent, not that the decoder displayed it. |
+| A logged contact still appears | Check the UTC date, band, mode and selected files. Turn off **Show worked** and allow a few seconds for the logger to save. |
+| **Heard only** is empty | Select the active decoder's `ALL.TXT` and check for recent received messages from activators. |
+
+**Check settings** reads saved WS and WSJT-X profiles without changing them. Use **Choose file** for a custom `.ini` or `.conf`, then **Recheck** after saving decoder settings. Unsaved changes may differ. For custom WSJT-X history rules, check **Today (UTC)**, **Receive band** and **Receive mode**.
+
+## Updates and offline use
+
+| Source | Refresh schedule |
+| --- | --- |
+| Local logs and decodes | About every four seconds. The monitor reads the latest 512 KiB of each enabled `ALL.TXT`. |
+| HamAward OnAir | About once a minute. Online results expire after three minutes without a successful refresh. Local decoding continues. |
+| [Activator list](https://hamaward.cloud/wwa/teams) | At startup and hourly by default. **Options → Activators** also offers midnight UTC or startup only. |
+| GitHub releases | At startup, including betas. **Update now** opens the release in your browser. **Skip this version** dismisses only that release. |
+
+The activator list includes team calls such as **SX27W** that don't end in WWA. Individual operators are excluded. Hover over the footer count for the last check. If validation or download fails, the monitor keeps the last good list. On startup it tries the saved list, its previous backup and finally the bundled list.
+
+To update the app, close it and extract the new archive. Installation is manual. Your settings are stored separately.
+
+<details>
+<summary>File locations and privacy</summary>
+
+- Windows searches Local AppData. Linux searches `XDG_DATA_HOME` and `~/.local/share`. Named profiles start disabled.
+- Settings and the cached activator list are in `WWA-monitor` under the system application data directory. Removing a file from Options only removes its reference.
+- WWA-monitor reads `QSO_DATE`, `CALL`, `BAND` or `FREQ`, and `MODE` or `SUBMODE` from ADIF. It never uploads your logs.
+- Linux needs X11 or XWayland, fontconfig and the usual .NET system libraries. Windows builds are unsigned.
+
+</details>
+
+<details>
+<summary>Build and test from source</summary>
+
+Use a .NET 8 or later SDK from the repository folder.
 
 ```sh
 dotnet run
@@ -64,5 +129,7 @@ dotnet run -- --self-test --online --stress
 dotnet publish -c Release -r linux-x64 --self-contained true
 ```
 
-Other runtime identifiers are linux-arm64, win-arm64 and win-x64. The light palette follows [DXAdvisor](https://github.com/Ar0xA/DXAdvisor). The application uses Avalonia and Inter. The self-test exercises duplicate and multi-logger ADIF input, UTC rollover, sender identification, scoring scope, filter subsets and feed parsing.
+Other runtime identifiers are `linux-arm64`, `win-arm64` and `win-x64`. The app uses C#, Avalonia and Inter. The light palette follows [DXAdvisor](https://github.com/Ar0xA/DXAdvisor).
+
+</details>
 
