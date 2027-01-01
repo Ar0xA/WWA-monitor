@@ -2,13 +2,15 @@
 
 Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you can still work today. See **where to tune, which mode to use and who you can hear**. WWA-monitor combines HamAward activity with your local decodes and logbooks.
 
-**[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases)** · [Quick start](#quick-start) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
+**[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases/latest)** · [Quick start](#quick-start) · [Compare with HamAward](#compare-with-hamaward) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting)
 
-![WWA-monitor 1.0.0 RC1 showing four locally heard FT8 activators on 20 m and 40 m, with daily and event scores above the filters](screenshot.png)
+![WWA-monitor 1.0.0 RC2 showing two locally heard activators on 40 m FT4 and the Compare button beside the score filters](screenshot.png)
 
-**Where to tune first?** The green dots show that this receiver heard **A43WWA** and **SN4WWA** on **20 m FT8**, plus **LZ0WWA** and **SX27W** on **40 m FT8**. Click **Heard only** to narrow the list to those four.
+**Where to tune first?** The green dots show that this receiver heard **9A0WWA** and **SX27W** on **40 m FT4**. Click **Heard only** to focus on those two stations.
 
-Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Download the latest release](https://github.com/Ar0xA/WWA-monitor/releases/latest)
+**New in [1.0.0 RC2](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.2)** · Compare contacts with HamAward and optionally highlight low-confidence decodes marked `?` in WS and WSJT-X.
+
+Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
 
 ## Quick start
 
@@ -40,12 +42,25 @@ The score filters are independent of the live station list. A contact remains in
 
 ### Compare with HamAward
 
+**Compare** takes a snapshot of your enabled logs. It never uploads contacts or changes your worked status. Choose the method that fits your setup.
+
+| Method | What you need | What it compares |
+| --- | --- | --- |
+| Manual review | The public HamAward QSO Search page | Callsigns by band and mode across the event |
+| Open ADIF… | A January 2027 WWA hunter export from HamAward Premium | Individual contacts by callsign, band, mode and UTC date |
+
+#### Manual review
+
+![RC2 review table with callsigns down the left and a column for each band](comparison.png)
+
 1. Select the callsign, category and band in the score row. Click **Compare**.
 2. Click **Open HamAward**, search for your callsign in **QSO Search** and choose the same category and band.
 3. Review the tables side by side. The monitor starts with your local contacts. Click a band cell to check or uncheck modes until it matches the website. **My calls** narrows the list to calls in your log or review. Turn it off to add a missing station.
 4. Click **Differences** to see what you changed, grouped by band and mode. **Review table** returns to the editable view. Closing the window discards the review.
 
-The manual review counts each combination once across the event. It starts with zero differences because it assumes unchanged cells match. Repeated contacts across UTC days can make the review totals different from your event score.
+**Zero differences at the start means the review still matches your local log.** The app does not fetch your online score. Each combination counts once in this table, even when you earned points for it on several days.
+
+#### Automatic comparison from an export
 
 For an automatic comparison by UTC date, use **Open ADIF…** with your January 2027 WWA hunter export from [HamAward Premium](https://hamaward.cloud/about). The monitor estimates points from the file and lists contacts found only in your logs or only in the export. Uploads can be delayed. Reopen Compare to refresh the local snapshot. Neither method changes your log files or worked status.
 

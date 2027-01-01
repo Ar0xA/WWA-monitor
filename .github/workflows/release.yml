@@ -36,7 +36,7 @@ jobs:
           version=$(dotnet msbuild -nologo -getProperty:Version)
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
           dotnet publish -c Release -r "$RID" --self-contained true -o package
-          cp README.md icon.png package/
+          cp README.md icon.png screenshot.png comparison.png ws-highlight.png package/
       - name: Test Windows build
         if: matrix.rid == 'win-x64'
         shell: pwsh
@@ -53,7 +53,7 @@ jobs:
           xvfb-run -a ./package/WWA-monitor --smoke-test --update-preview
       - name: Package Linux
         if: runner.os == 'Linux'
-        run: tar -czf WWA-monitor-${{ matrix.rid }}.tar.gz -C package WWA-monitor README.md icon.png
+        run: tar -czf WWA-monitor-${{ matrix.rid }}.tar.gz -C package WWA-monitor README.md icon.png screenshot.png comparison.png ws-highlight.png
       - name: Package Windows
         if: runner.os == 'Windows'
         run: Compress-Archive -Path package/* -DestinationPath WWA-monitor-${{ matrix.rid }}.zip
