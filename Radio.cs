@@ -32,7 +32,7 @@ static class Radio
     };
     static int FromFrequency(string value) => double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var f)?Band(f):0;
     static readonly Regex Tag=new(@"<(\w+)(?::(\d+)(?::[^>]*)?)?>",RegexOptions.Compiled);
-    public static HashSet<Slot> ParseLog(string data, DateTime utc)
+    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null)
     {
         string day=utc.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var result=new HashSet<Slot>();
@@ -46,20 +46,30 @@ static class Radio
             var key=tag.Groups[1].Value.ToUpperInvariant();
             if(key=="EOR" || key=="EOH")
             {
-                if(key=="EOR" && fields.GetValueOrDefault("QSO_DATE")==day && fields.TryGetValue("CALL",out var call))
+                var date=fields.GetValueOrDefault("QSO_DATE","");
+                var station=fields.GetValueOrDefault("STATION_CALLSIGN",fields.GetValueOrDefault("OPERATOR","")).ToUpperInvariant();
+                if(key=="EOR" && station.Length>0)stations?.Add(station);
+                if(key=="EOR" && (date==day || eventLog!=null && date.StartsWith("202701",StringComparison.Ordinal))
+                    && fields.TryGetValue("CALL",out var call))
                 {
                     var mode=Mode(fields.GetValueOrDefault("SUBMODE",""));
                     if(!Modes.Contains(mode))mode=Mode(fields.GetValueOrDefault("MODE",""));
                     int.TryParse(fields.GetValueOrDefault("BAND","").TrimEnd('m','M'),out var band);
                     if(band==0) band=FromFrequency(fields.GetValueOrDefault("FREQ",""));
-                    if(Modes.Contains(mode) && Bands.Contains(band)) result.Add(new(call.ToUpperInvariant(),band,mode));
+                    if(Modes.Contains(mode) && Bands.Contains(band)){
+                        var slot=new Slot(call.ToUpperInvariant(),band,mode);
+                        if(date==day)result.Add(slot);
+                        if(eventLog!=null && (date==day || date.StartsWith("202701",StringComparison.Ordinal)) &&
+                           DateOnly.TryParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var when)
+                           && when<=DateOnly.FromDateTime(utc))eventLog.Add(new(station,new(when,slot)));
+                    }
                 }
                 fields.Clear();
             }
             else if(int.TryParse(tag.Groups[2].Value,out int size) && size<=data.Length-pos)
             {
                 if(key=="CALL" && fields.ContainsKey("CALL")) fields.Clear();
-                if(key is "CALL" or "MODE" or "SUBMODE" or "BAND" or "FREQ" or "QSO_DATE")
+                if(key is "CALL" or "MODE" or "SUBMODE" or "BAND" or "FREQ" or "QSO_DATE" or "STATION_CALLSIGN" or "OPERATOR")
                     fields[key]=data.Substring(pos,size).Trim();
                 pos+=size;
             }
@@ -129,20 +139,30 @@ static class Radio
     }
 }
 
-record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, int Decoders, List<string> Errors);
+record struct LoggedContact(string Station,Contact Qso);
+record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, int Decoders, List<string> Errors)
+{
+    public HashSet<Contact> EventLog {get;init;}=[];
+    public Dictionary<string,string[]> Stations {get;init;}=new();
+    public string[] Hunters {get;init;}=[];
+    public string Hunter {get;init;}="";
+    public bool PickHunter=>Hunters.Length>0&&!Hunters.Contains(Hunter);
+}
 class LogReader
 {
-    record Cached(long Size, DateTime Modified, DateTime Day, HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard);
+    record Cached(long Size, DateTime Modified, DateTime Day, Dictionary<Slot,Heard> Heard,HashSet<LoggedContact> EventLog,string[] Stations);
     readonly Dictionary<string,Cached> cache=new();
     readonly Dictionary<string,DateTime> unavailableSince=new();
     IReadOnlySet<string>? lastRoster;
-    public Snapshot Read(IEnumerable<SourceFile> files, DateTime now,IReadOnlySet<string>? teams=null)
+    public Snapshot Read(IEnumerable<SourceFile> files, DateTime now,IReadOnlySet<string>? teams=null,string hunter="")
     {
         if(!ReferenceEquals(lastRoster,teams)){
             foreach(var path in cache.Keys.Where(p=>new SourceFile(p).IsDecode).ToArray())cache.Remove(path);
             lastRoster=teams;
         }
         var worked=new HashSet<Slot>();
+        var records=new HashSet<LoggedContact>();
+        var stations=new Dictionary<string,string[]>();
         var heard=new Dictionary<Slot,Heard>();
         int logs=0,decoders=0;
         var errors=new List<string>();
@@ -163,17 +183,22 @@ class LogReader
                     if(file.IsDecode && stream.Length>524288) stream.Seek(-524288,SeekOrigin.End);
                     using var reader=new StreamReader(stream);
                     var text=reader.ReadToEnd();
-                    if(!file.IsDecode && string.IsNullOrWhiteSpace(text) && c?.Worked.Count>0 && c.Day==now.Date)
+                    if(!file.IsDecode && string.IsNullOrWhiteSpace(text) && c?.EventLog.Count>0 && c.Day==now.Date)
                         throw new InvalidDataException("Log is temporarily empty");
                     if(!file.IsDecode && !string.IsNullOrWhiteSpace(text) && !text.Contains("<eor>",StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("No ADIF records");
-                    c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?[]:Radio.ParseLog(text,now),file.IsDecode?Radio.ParseDecodes(text,now,teams):[]);
+                    var eventLog=new HashSet<LoggedContact>();
+                    var identities=new HashSet<string>();
+                    if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities);
+                    c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?Radio.ParseDecodes(text,now,teams):[],
+                        eventLog,identities.Order().ToArray());
                     if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");
                     cache[file.Path]=c;
                 }
                 unavailableSince.Remove(file.Path);
                 if(file.IsDecode) decoders++; else logs++;
-                worked.UnionWith(c.Worked);
+                if(!file.IsDecode)stations[file.Path]=c.Stations;
+                records.UnionWith(c.EventLog);
                 foreach(var (slot,h) in c.Heard)
                     if(now-h.Utc<TimeSpan.FromMinutes(3) && (!heard.TryGetValue(slot,out var other) || other.Utc<h.Utc)) heard[slot]=h;
             }
@@ -183,11 +208,20 @@ class LogReader
                 bool cached=false;
                 if(!file.IsDecode && cache.TryGetValue(file.Path,out var previous) && previous.Day==now.Date
                     && now-unavailableSince[file.Path]<TimeSpan.FromSeconds(30)){
-                    worked.UnionWith(previous.Worked);cached=true;
+                    records.UnionWith(previous.EventLog);stations[file.Path]=previous.Stations;cached=true;
                 }
                 errors.Add(file.Path+" — "+ex.Message+(cached?" (last reading retained)":""));
             }
         }
-        return new(worked,heard,logs,decoders,errors);
+        var hunters=records.Select(x=>x.Station).Where(x=>x.Length>0).Distinct().Order().ToArray();
+        if(hunters.Length==0)hunters=stations.Values.SelectMany(x=>x).Distinct().Order().ToArray();
+        if(string.IsNullOrEmpty(hunter)&&hunters.Length==1)hunter=hunters[0];
+        var contacts=new HashSet<Contact>();
+        foreach(var (station,qso) in records){
+            if(station!=hunter && (station!=""||hunters.Length>1))continue;
+            if(qso.Day==DateOnly.FromDateTime(now))worked.Add(qso.Slot);
+            if(qso.Day is {Year:2027,Month:1})contacts.Add(qso);
+        }
+        return new(worked,heard,logs,decoders,errors){EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
     }
 }

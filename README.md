@@ -20,6 +20,14 @@ On **40 m**, this station heard GB2WWA on both FT8 and FT2, plus IR1WWA on FT8. 
 | `.adi` or `.adif` | Which contacts you've logged. Multiple logs are combined and duplicates count once. |
 | `ALL.TXT` | Which activators your receiver decoded in the last three minutes. Optional for the main list. |
 
+## Your points
+
+The score row shows your callsign, **Today** (UTC) and **Total** (January 2027). Choose **Mixed**, **SSB**, **CW** or **DIGI** and a band to filter both numbers. Choose **Mixed** and **All bands** to return to the overall score. Hover over the numbers for QSO counts. These local estimates do not determine official credit or eligibility for a ranking.
+
+The monitor reads your ADIF station callsign, falling back to the operator field. If it finds several event callsigns, choose one in the score row. This selection also applies to worked status and UDP highlighting. Contacts without either tag are included for a single identity and excluded when several are detected. Check the callsigns beside the files in **Options → Log files**.
+
+The score filters are independent of the live station list. A contact remains in your score after the activator goes off air. Missing logs can give partial totals.
+
 ## Reading the display
 
 | Indicator or control | Meaning |

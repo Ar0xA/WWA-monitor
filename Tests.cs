@@ -75,9 +75,26 @@ static class Tests
             var read=new LogReader();
             var combined=read.Read(inputs,now);
             Check(combined.Logs==4 && combined.Worked.SetEquals([new("EM0WWA",20,"FT4"),new("EM0WWA",20,"CW"),new("EM0WWA",20,"SSB")]),"multi-logger merge");
+            Score Points(Snapshot snapshot,DateTime utc,string category="Mixed",int band=0)=>
+                Score.Count(snapshot.EventLog,Radio.Teams,DateOnly.FromDateTime(utc),band,category);
+            Check(Points(combined,now)==new Score(17,17,3,3),"mixed points with duplicate");
+            Check(Points(combined,now,"DIGI",20).Total==2 && Points(combined,now,"SSB").Total==5 &&
+                Points(combined,now,"CW").Total==10 && Points(combined,now,"Mixed",40).Total==0,"category and band scores");
             Check(read.Read(inputs,now.AddDays(1)).Worked.Count==0,"cached log rollover");
             File.AppendAllText(inputs[0].Path,qso.Replace("20270101","20270102"));
             Check(read.Read(inputs,now.AddDays(1)).Worked.Count==1,"log changes");
+            Check(Points(read.Read(inputs,now),now).Total==17,"ignore future records");
+            Check(Points(read.Read(inputs,now.AddDays(1)),now.AddDays(1))==new Score(2,19,1,4),"midnight score rollover");
+            var mine="<STATION_CALLSIGN:5>ab1cd "+qso;
+            File.WriteAllText(inputs[0].Path,mine+mine.Replace("EM0WWA","PA0ABC")+mine.Replace("20270101","20260101"));
+            var single=read.Read([inputs[0]],now);
+            Check(single.Hunter=="AB1CD"&&Points(single,now).Total==2,"identify hunter and exclude non-activators and last year");
+            File.AppendAllText(inputs[0].Path,"<operator:5>xy1zz "+qso.Replace("20m","40m"));
+            var multi=read.Read([inputs[0]],now);
+            var other=read.Read([inputs[0]],now,null,"XY1ZZ");
+            Check(multi.PickHunter&&multi.Worked.Count==0&&other.Worked.SetEquals([new Slot("EM0WWA",40,"FT4")])&&
+                Points(other,now).Total==2,"separate hunter identities from the same cached file");
+            Console.WriteLine("Passed score filters, UTC dates, activator checks, duplicate logs and hunter switching");
         }finally{
             foreach(var input in inputs)File.Delete(input.Path);
             File.Delete(cache);File.Delete(cache+".previous");File.Delete(decode.Path);

@@ -111,7 +111,7 @@ partial class MonitorWindow:Window
         }
         cfg.ListSize=Math.Clamp(cfg.ListSize,11,24);
         using(var icon=typeof(Program).Assembly.GetManifestResourceStream("icon.png")!)Icon=new WindowIcon(icon);
-        Title="WWA-monitor "+Updates.Display(Updates.Version);Width=728;Height=673;MinWidth=680;MinHeight=450;
+        Title="WWA-monitor "+Updates.Display(Updates.Version);Width=728;Height=724;MinWidth=680;MinHeight=450;
         Topmost=cfg.Pin&&!smoke;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         BuildView();
@@ -132,7 +132,7 @@ partial class MonitorWindow:Window
         try{
             highlights=new WsHighlights(cfg.WsPort,s=>{
                 var now=DateTime.UtcNow;
-                if(logDay!=now.Date || now-lastRead>TimeSpan.FromSeconds(12) || local.Logs==0 ||
+                if(logDay!=now.Date || now-lastRead>TimeSpan.FromSeconds(12) || local.Logs==0 || local.PickHunter ||
                     local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))){
                     WsStatus("Waiting for current ADIF logs");return false;
                 }
@@ -177,6 +177,7 @@ partial class MonitorWindow:Window
         DockPanel.SetDock(updateBar,Dock.Top);shell.Children.Add(updateBar);
         ShowUpdate();
         shell.Children.Add(root);
+        top.Children.Add(ScoreBar());
         var filters=new StackPanel{Spacing=4};
         filters.Children.Add(Choices("Band",Radio.Bands.Where(cfg.VisibleBands.Contains).ToArray(),cfg.Bands," m"));
         filters.Children.Add(Choices("Mode",Radio.Modes.Where(cfg.VisibleModes.Contains).ToArray(),cfg.Modes));
@@ -255,7 +256,8 @@ partial class MonitorWindow:Window
                 var paths=cfg.Files.ToArray();
                 var started=DateTime.UtcNow;
                 var calls=roster.Calls;
-                var result=await Task.Run(()=>reader.Read(paths,started,calls));
+                var hunter=cfg.Hunter;
+                var result=await Task.Run(()=>reader.Read(paths,started,calls,hunter));
                 if(version!=fileVersion || started.Date!=DateTime.UtcNow.Date)continue;
                 local=result;logDay=started.Date;lastRead=started;
                 break;
@@ -280,6 +282,12 @@ partial class MonitorWindow:Window
             await Task.Delay(900);
             if(Environment.GetCommandLineArgs().Contains("--checks-preview")){OpenCheck();return;}
             if(exercise){
+                var categories=this.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ScoreCategory");
+                var scoreBands=this.GetVisualDescendants().OfType<ComboBox>().Single(b=>b.Name=="ScoreBand");
+                categories.SelectedIndex=3;scoreBands.SelectedIndex=2;
+                if(cfg.ScoreBand!=40||cfg.ScoreCategory!="DIGI"||!cfg.Bands.Contains(20))
+                    throw new Exception("Score filter isolation failed");
+                categories.SelectedIndex=scoreBands.SelectedIndex=0;
                 for(int i=0;i<6;i++)foreach(var name in new[]{"20 m","FT4","Show worked","Heard only"})ClickNamed(this,name);
                 ClickNamed(this,"By call");
                 ClickNamed(this,"A+");
@@ -310,6 +318,7 @@ partial class MonitorWindow:Window
         status.Text=$"{roster.Calls.Count} activators  ·  {local.Logs} ADIF  ·  {local.Decoders} ALL.TXT  ·  00:00 UTC reset";
         ToolTip.SetTip(status,rosterInfo+(nextRosterCheck==DateTime.MaxValue?"":$" · Next check {nextRosterCheck:HH:mm} UTC"));
         note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
+            local.PickHunter?"Select your callsign beside the points to filter your contacts.":
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             local.Logs==0?"No ADIF log loaded · select Options → Log files to hide worked stations.":"";
         note.IsVisible=note.Text.Length>0;
@@ -318,7 +327,7 @@ partial class MonitorWindow:Window
         int hidden=slots.Count(Done);
         int needed=slots.Count-hidden;
         int stations=slots.Where(s=>!Done(s)).Select(s=>s.Call).Distinct().Count();
-        count.Text=local.Logs==0||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))
+        count.Text=local.PickHunter?"Select your callsign":local.Logs==0||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))
             ? $"{needed} possible  ·  Check log files"
             : $"{needed} unworked today  ·  {stations} {(stations==1?"station":"stations")}";
         summary.Text=$"{hidden} worked today  ·  "+(cfg.AllBandsDay?"Once per callsign":"Per band and mode");
@@ -531,6 +540,10 @@ partial class MonitorWindow:Window
                 check.IsCheckedChanged+=(_,_)=>{int i=files.FindIndex(x=>x.Path==file.Path);if(i>=0)files[i]=files[i] with{Enabled=check.IsChecked==true};};
                 var label=Text(file.Path,12,Muted);ToolTip.SetTip(label,file.Path);
                 var title=Text((file.IsDecode?"Decodes":"Log")+"   "+System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file.Path)),13,Ink,true);
+                if(local.Stations.TryGetValue(file.Path,out var stations)){
+                    var names=stations.Length==0?"No callsign tag":string.Join(", ",stations);
+                    title.Text+="   ·   "+names;ToolTip.SetTip(title,names);
+                }
                 var stack=new StackPanel{Spacing=2,Children={title,label}};
                 var problem=local.Errors.FirstOrDefault(e=>e.StartsWith(file.Path+" — "));
                 if(!File.Exists(file.Path) || problem!=null)stack.Children.Add(Text(problem??"File not found",12,Orange));

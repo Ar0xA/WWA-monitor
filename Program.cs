@@ -50,6 +50,9 @@ class Settings
     }
     public List<SourceFile> Files {get;set;}=[];
     public bool ShowWorked {get;set;}
+    public int ScoreBand {get;set;}
+    public string Hunter {get;set;}="";
+    public string ScoreCategory {get;set;}="Mixed";
     public bool ByCall {get;set;}
     public int ListSize {get;set;}=14;
     public bool HeardOnly {get;set;}
