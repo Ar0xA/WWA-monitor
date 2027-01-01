@@ -128,7 +128,7 @@ partial class MonitorWindow:Window
     {
         highlights?.Dispose();highlights=null;
         if(smoke||!cfg.HighlightWs){WsStatus("Disabled");return;}
-        if(cfg.WsPort is <1024 or >65535)cfg.WsPort=2238;
+        if(cfg.WsPort is <1024 or >65535)cfg.WsPort=2237;
         try{
             highlights=new WsHighlights(cfg.WsPort,s=>{
                 var now=DateTime.UtcNow;
@@ -492,7 +492,7 @@ partial class MonitorWindow:Window
         var activators=new StackPanel{Spacing=12,Margin=new(0,12,10,0),Children={
             Text("Check HamAward for activator changes",15,Ink,true),interval,description,
             listTitle,listStatus,Box(names,Panel,new Thickness(12),8)}};
-        var highlight=new CheckBox{Content="Highlight unworked activators in WS",IsChecked=cfg.HighlightWs};
+        var highlight=new CheckBox{Content="Highlight unworked activators in WS and WSJT-X",IsChecked=cfg.HighlightWs};
         var port=new NumericUpDown{Minimum=1024,Maximum=65535,Value=Math.Clamp(cfg.WsPort,1024,65535),
             Increment=1,FormatString="0",Width=125};
         var link=Text(wsInfo,13,Sky,true);link.TextWrapping=TextWrapping.Wrap;
@@ -502,18 +502,22 @@ partial class MonitorWindow:Window
         TextBlock Explain(string value){
             var t=Text(value,13,Muted);t.TextWrapping=TextWrapping.Wrap;return t;
         }
+        var ports=Row();
+        ports.Children.Add(ActionButton("Direct · 2237",()=>port.Value=2237));
+        ports.Children.Add(ActionButton("GridTracker · 2238",()=>port.Value=2238));
+        ports.Children.Add(port);
         var ws=new StackPanel{Spacing=12,Margin=new(0,14,10,0),Children={
             highlight,
-            Explain("Black on yellow marks a new decode from an activator you can still work today on the current WS band and mode. This uses all enabled ADIF logs, independently of the monitor’s display filters."),
-            GridOf("*,Auto",Text("Local UDP listening port",14,Ink,true),port),
-            Explain("For GridTracker, use its Forward UDP Messages port (usually 2238). For a direct connection, use the WS output port. Use 127.0.0.1 and enable UDP requests in WS."),
-            Explain("Only callsign colors are sent. WS display filters and other highlights can still hide or replace them. Earlier lines keep their colors."),
+            Explain("Black on yellow marks a new decode from an activator you can still work today on the current band and mode. This uses all enabled ADIF logs, independently of the monitor’s display filters."),
+            Text("Local UDP listening port",14,Ink,true),ports,
+            Explain("For a direct connection use the WS or WSJT-X output port. With GridTracker use its Forward UDP Messages port. You can also enter a custom port. Use 127.0.0.1 and enable UDP requests in WS or WSJT-X."),
+            Explain("Only callsign colors are sent. Display filters and other highlights can hide or replace them. Earlier lines keep their colors."),
             Text("Connection",14,Ink,true),link}};
         var tabs=new TabControl{ItemsSource=new TabItem[]{
-            new(){Header="Bands & modes",Content=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
-            new(){Header="Log files",Content=layout},
-            new(){Header="Activators",Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
-            new(){Header="WS highlights",Content=new ScrollViewer{Content=ws,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
+            new(){Header="Bands & modes",FontSize=16,Content=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
+            new(){Header="Log files",FontSize=16,Content=layout},
+            new(){Header="Activators",FontSize=16,Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
+            new(){Header="WS / WSJT-X Highlighting",FontSize=16,Content=new ScrollViewer{Content=ws,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
         var top=new StackPanel{Spacing=6,Margin=new(0,0,0,12)};
         var info=Text("Add multiple ADIF logs from any logger. Matching contacts count once. Optional ALL.TXT files add local decodes. Removing a file here keeps it on disk.",13,Muted);
         info.TextWrapping=TextWrapping.Wrap;top.Children.Add(info);
@@ -560,7 +564,7 @@ partial class MonitorWindow:Window
             cfg.SetVisible(bands,modes);cfg.Light=theme.IsChecked==true;
             cfg.ActivatorChecks=(RosterInterval)interval.SelectedIndex;
             cfg.HighlightWs=highlight.IsChecked==true;
-            cfg.WsPort=(int)(port.Value??2238);
+            cfg.WsPort=(int)(port.Value??2237);
             StartHighlights();
             if(lastRosterAttempt!=default)
                 nextRosterCheck=ActivatorRoster.NextCheck(lastRosterAttempt,cfg.ActivatorChecks);

@@ -25,7 +25,7 @@ sealed class WsHighlights : IDisposable
     public void Dispose(){stopped=true;socket.Dispose();}
     public async void Listen()
     {
-        status($"Waiting for WS status on localhost:{Port}");
+        status($"Waiting for WS or WSJT-X on localhost:{Port}");
         try{
             while(!stopped){
                 var data=await socket.ReceiveAsync().ConfigureAwait(false);
@@ -35,7 +35,7 @@ sealed class WsHighlights : IDisposable
                 });
             }
         }catch(Exception e) when(e is ObjectDisposedException or SocketException or OperationCanceledException){
-            if(!stopped)Dispatcher.UIThread.Post(()=>{if(!stopped)status("WS connection lost. Reopen Options and save to retry.");});
+            if(!stopped)Dispatcher.UIThread.Post(()=>{if(!stopped)status("UDP connection lost. Reopen Options and save to retry.");});
         }
     }
 
@@ -73,10 +73,8 @@ sealed class WsHighlights : IDisposable
         return buffer.ToArray();
     }
 
-    IPEndPoint? source;
-    string id="",mode="";
-    int band;
-    DateTime lastStatus;
+    // GridTracker forwards different clients from the same socket.
+    readonly Dictionary<(IPEndPoint,string),(int Band,string Mode,DateTime Last)> sessions=new();
     internal void Process(byte[] packet,IPEndPoint peer,DateTime now)
     {
         if(!peer.Address.Equals(IPAddress.Loopback))return;
@@ -86,17 +84,24 @@ sealed class WsHighlights : IDisposable
             uint schema=input.U32(),type=input.U32();
             if(schema is not (2 or 3) || type is not (1 or 2 or 5 or 6))return;
             var client=input.Text();
-            if(client!="WS"&&!client.StartsWith("WS - ",StringComparison.Ordinal))return;
+            if(client is not ("WS" or "WSJT-X")&&!client.StartsWith("WS - ",StringComparison.Ordinal)
+                &&!client.StartsWith("WSJT-X - ",StringComparison.Ordinal))return;
+            var key=(peer,client);
             if(type==1){
                 int newBand=Radio.Band(input.U64()/1e6);
                 string newMode=Radio.Mode(input.Text());
-                bool changed=id!=client||band!=newBand||mode!=newMode||!peer.Equals(source)||now-lastStatus>TimeSpan.FromSeconds(60);
-                source=peer;id=client;band=newBand;mode=newMode;lastStatus=now;
-                if(changed)status(band==0||!Radio.Modes.Contains(mode)?"WS outside WWA bands or modes":$"{id} · {band} m {mode} · listening");
+                foreach(var old in sessions.Where(p=>now-p.Value.Last>TimeSpan.FromSeconds(60)).Select(p=>p.Key).ToArray())
+                    sessions.Remove(old);
+                bool known=sessions.TryGetValue(key,out var prior);
+                if(!known && sessions.Count>=32)return;
+                sessions[key]=(newBand,newMode,now);
+                if(!known||prior.Band!=newBand||prior.Mode!=newMode)
+                    status(newBand==0||!Radio.Modes.Contains(newMode)?$"{client} outside WWA bands or modes":$"{client} · {newBand} m {newMode} · listening");
                 return;
             }
-            if(id!=client||!peer.Equals(source))return;
-            if(type==6){source=null;status("WS closed · waiting for status");return;}
+            if(!sessions.TryGetValue(key,out var session))return;
+            var (band,mode,lastStatus)=session;
+            if(type==6){sessions.Remove(key);status($"{client} closed · {sessions.Count} active");return;}
             if(type==5){logged();return;}
             if(band==0||now-lastStatus>TimeSpan.FromSeconds(60)||now<lastStatus||input.Byte()!=1)return;
             var ms=input.U32();
@@ -110,9 +115,9 @@ sealed class WsHighlights : IDisposable
             if(!needed(slot))return;
             var reply=Highlight(client,schema,call);
             socket.Send(reply,reply.Length,peer);
-            status($"{id} · {band} m {mode} · sent highlight for {call} at {now:HH:mm:ss} UTC");
+            status($"{client} · {band} m {mode} · sent highlight for {call} at {now:HH:mm:ss} UTC");
         }catch(InvalidDataException){ /* Ignore truncated datagrams. */ }
-        catch(SocketException){status("Could not send WS highlight");}
+        catch(SocketException){status("Could not send highlight");}
     }
     static bool MatchesMode(string mode,string symbol)=>mode switch{
         "FT8"=>symbol is "~" or "FT8",

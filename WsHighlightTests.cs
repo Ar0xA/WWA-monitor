@@ -33,6 +33,12 @@ static class WsHighlightTests
         string actual=Convert.ToHexString(peer.Receive(ref ep));
         if(actual!="ADBCCBDA000000020000000D00000002575300000005535832375701FFFFFFFFE6E60000000001FFFF000000000000000001" ||
            ep.Port!=monitor.Port || peer.Available!=0)throw new Exception("Unexpected WS reply "+actual);
-        Console.WriteLine("Passed WS UDP highlight, mode switch, duplicates, replay and sender checks");
+        byte[] Jtx(byte[] packet)=>[..packet[..12],0,0,0,6,.. "WSJT-X"u8,..packet[18..]];
+        Send(Jtx(ft4));Send(Jtx(call));Send(Jtx(Decode("CQ N1W")));Send(Jtx(Frame(6,"")));
+        Send(Decode("CQ SX27W JO32","7E"));
+        if(!peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight("WSJT-X",2,"N1W")) ||
+           !peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight("WS",2,"SX27W")) || peer.Available!=0)
+            throw new Exception("Mixed client routing failed");
+        Console.WriteLine("Passed WS and WSJT-X UDP routing, mode switch, duplicates, replay and sender checks");
     }
 }
