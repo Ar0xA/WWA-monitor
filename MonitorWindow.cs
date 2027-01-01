@@ -163,10 +163,15 @@ partial class MonitorWindow:Window
         foreach(int h in new[]{8,17,28,15,9})bars.Children.Add(new Border{Width=4,Height=h,CornerRadius=new(2),Background=B(light?"#54E0B8":Orange),VerticalAlignment=VerticalAlignment.Center});
         var identity=new StackPanel();
         identity.Children.Add(Text("WWA-monitor",21,"#FFFFFF",true));
+        // Keep the text legible on the dark header even when Fluent applies its visited color.
+        var byline=Text("Made by PD3AN",12,"#B8D7E5");
+        byline.TextDecorations=TextDecorations.Underline;
         var credit=new HyperlinkButton{
-            Content="Made by PD3AN",NavigateUri=new Uri("https://www.qrz.com/db/PD3AN"),
-            FontSize=12,Foreground=B("#B8D7E5"),Padding=new(0),MinHeight=0,
+            Content=byline,NavigateUri=new Uri("https://www.qrz.com/db/PD3AN"),
+            Padding=new(0),MinHeight=0,
             HorizontalAlignment=HorizontalAlignment.Left};
+        Avalonia.Automation.AutomationProperties.SetName(credit,"Made by PD3AN");
+        if(smoke)credit.IsVisited=true;
         ToolTip.SetTip(credit,"Open PD3AN’s profile on QRZ");
         identity.Children.Add(credit);
         brand.Children.Add(bars);brand.Children.Add(identity);
