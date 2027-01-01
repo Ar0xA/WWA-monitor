@@ -51,7 +51,7 @@ partial class MonitorWindow
     async void CheckUpdates()
     {
         try{
-            available=smoke?(Environment.GetCommandLineArgs().Contains("--update-preview")?"v0.4.0-beta":null)
+            available=smoke?(Environment.GetCommandLineArgs().Contains("--update-preview")?"v0.5.0-beta":null)
                 :await Updates.Fetch(cfg.SkippedRelease);
         }catch(Exception){return;} // Offline operation must remain silent.
         if(!closed)ShowUpdate();

@@ -300,7 +300,7 @@ partial class MonitorWindow:Window
             bmp.Render(this);bmp.Save("monitor-preview.png");
             if(Environment.GetCommandLineArgs().Contains("--update-preview")){
                 ClickNamed(this,"Skip this version");
-                if(updateBar.IsVisible||cfg.SkippedRelease!="v0.4.0-beta")throw new Exception("Skip failed");
+                if(updateBar.IsVisible||cfg.SkippedRelease!="v0.5.0-beta")throw new Exception("Skip failed");
             }
             if(Environment.GetCommandLineArgs().Contains("--options-preview")) OpenOptions();
             else Close();
