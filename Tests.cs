@@ -94,7 +94,7 @@ static class Tests
             var report=ConfigCheck.Read(file);
             Console.WriteLine(Path.GetFileName(file)+" | "+report.Verdict+" | "+string.Join(" ",report.Findings));
         }
-        if(args.Contains("--stress"))await Stress.Run();
+        if(args.Contains("--stress")){WsHighlightTests.Run();await Stress.Run();}
         var files=Radio.Discover().ToList();
         var local=new LogReader().Read(files,DateTime.UtcNow);
         Console.WriteLine($"Passed. Logs {local.Logs}, decode files {local.Decoders}, slots today {local.Worked.Count}, errors {local.Errors.Count}");

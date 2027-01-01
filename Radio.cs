@@ -25,7 +25,7 @@ static class Radio
         if(m.StartsWith("PSK") || m.StartsWith("BPSK") || m.StartsWith("QPSK")) return "PSK";
         return m;
     }
-    static int Band(double f) => f switch
+    internal static int Band(double f) => f switch
     {
         >=3.5 and <=4 => 80, >=7 and <=7.3 => 40, >=14 and <=14.35 => 20,
         >=21 and <=21.45 => 15, >=28 and <=29.7 => 10, _ => 0
@@ -112,16 +112,20 @@ static class Radio
             var band=FromFrequency(freq);
             var mode=Mode(m.Groups[3].Value);
             if(band==0 || !Modes.Contains(mode) || !int.TryParse(m.Groups[4].Value,out int db)) continue;
-            var words=m.Groups[5].Value.Split(';')[^1].Trim().ToUpperInvariant().Split(' ',StringSplitOptions.RemoveEmptyEntries);
-            if(words.Length<2) continue;
-            int sender=1;
-            if(words[0]=="CQ" && words.Length>=3 && Regex.IsMatch(words[1],@"^(?:[A-Z]{1,4}|\d{3})$")) sender=2;
-            var call=words[sender].Trim('<','>');
+            var call=Sender(m.Groups[5].Value);
             if(!(teams??Teams).Contains(call)) continue;
             var slot=new Slot(call,band,mode);
             if(!heard.TryGetValue(slot,out var old) || old.Utc<stamp) heard[slot]=new(stamp,freq,db);
         }
         return heard;
+    }
+    internal static string Sender(string message)
+    {
+        var words=message.Split(';')[^1].Trim().ToUpperInvariant().Split(' ',StringSplitOptions.RemoveEmptyEntries);
+        if(words.Length<2)return "";
+        int sender=1;
+        if(words[0]=="CQ" && words.Length>=3 && Regex.IsMatch(words[1],@"^(?:[A-Z]{1,4}|\d{3})$"))sender=2;
+        return words[sender].Trim('<','>');
     }
 }
 

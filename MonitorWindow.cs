@@ -116,8 +116,30 @@ partial class MonitorWindow:Window
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         BuildView();
         timer.Tick+=(_,_)=>Tick();
-        Opened+=(_,_)=>{timer.Start();Tick();CheckUpdates();};
-        Closed+=(_,_)=>{closed=true;timer.Stop();};
+        Opened+=(_,_)=>{timer.Start();Tick();CheckUpdates();StartHighlights();};
+        Closed+=(_,_)=>{closed=true;timer.Stop();highlights?.Dispose();};
+    }
+    WsHighlights? highlights;
+    string wsInfo="Disabled";
+    event Action<string>? WsChanged;
+    DateTime lastRead;
+    void WsStatus(string msg){wsInfo=msg;WsChanged?.Invoke(msg);}
+    void StartHighlights()
+    {
+        highlights?.Dispose();highlights=null;
+        if(smoke||!cfg.HighlightWs){WsStatus("Disabled");return;}
+        if(cfg.WsPort is <1024 or >65535)cfg.WsPort=2238;
+        try{
+            highlights=new WsHighlights(cfg.WsPort,s=>{
+                var now=DateTime.UtcNow;
+                if(logDay!=now.Date || now-lastRead>TimeSpan.FromSeconds(12) || local.Logs==0 ||
+                    local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))){
+                    WsStatus("Waiting for current ADIF logs");return false;
+                }
+                return roster.Calls.Contains(s.Call)&&!local.Worked.Contains(s);
+            },WsStatus,()=>{lastRead=nextLog=DateTime.MinValue;fileVersion++;});
+            highlights.Listen();
+        }catch(System.Net.Sockets.SocketException){WsStatus($"Cannot listen on port {cfg.WsPort}. Check whether another app uses it.");}
     }
     void BuildView()
     {
@@ -235,7 +257,7 @@ partial class MonitorWindow:Window
                 var calls=roster.Calls;
                 var result=await Task.Run(()=>reader.Read(paths,started,calls));
                 if(version!=fileVersion || started.Date!=DateTime.UtcNow.Date)continue;
-                local=result;logDay=started.Date;
+                local=result;logDay=started.Date;lastRead=started;
                 break;
             }
         }
@@ -470,10 +492,28 @@ partial class MonitorWindow:Window
         var activators=new StackPanel{Spacing=12,Margin=new(0,12,10,0),Children={
             Text("Check HamAward for activator changes",15,Ink,true),interval,description,
             listTitle,listStatus,Box(names,Panel,new Thickness(12),8)}};
+        var highlight=new CheckBox{Content="Highlight unworked activators in WS",IsChecked=cfg.HighlightWs};
+        var port=new NumericUpDown{Minimum=1024,Maximum=65535,Value=Math.Clamp(cfg.WsPort,1024,65535),
+            Increment=1,FormatString="0",Width=125};
+        var link=Text(wsInfo,13,Sky,true);link.TextWrapping=TextWrapping.Wrap;
+        void Describe(string value)=>link.Text=value;
+        WsChanged+=Describe;
+        dialog.Closed+=(_,_)=>WsChanged-=Describe;
+        TextBlock Explain(string value){
+            var t=Text(value,13,Muted);t.TextWrapping=TextWrapping.Wrap;return t;
+        }
+        var ws=new StackPanel{Spacing=12,Margin=new(0,14,10,0),Children={
+            highlight,
+            Explain("Black on yellow marks a new decode from an activator you can still work today on the current WS band and mode. This uses all enabled ADIF logs, independently of the monitor’s display filters."),
+            GridOf("*,Auto",Text("Local UDP listening port",14,Ink,true),port),
+            Explain("For GridTracker, use its Forward UDP Messages port (usually 2238). For a direct connection, use the WS output port. Use 127.0.0.1 and enable UDP requests in WS."),
+            Explain("Only callsign colors are sent. WS display filters and other highlights can still hide or replace them. Earlier lines keep their colors."),
+            Text("Connection",14,Ink,true),link}};
         var tabs=new TabControl{ItemsSource=new TabItem[]{
             new(){Header="Bands & modes",Content=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
             new(){Header="Log files",Content=layout},
-            new(){Header="Activators",Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
+            new(){Header="Activators",Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
+            new(){Header="WS highlights",Content=new ScrollViewer{Content=ws,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
         var top=new StackPanel{Spacing=6,Margin=new(0,0,0,12)};
         var info=Text("Add multiple ADIF logs from any logger. Matching contacts count once. Optional ALL.TXT files add local decodes. Removing a file here keeps it on disk.",13,Muted);
         info.TextWrapping=TextWrapping.Wrap;top.Children.Add(info);
@@ -519,6 +559,9 @@ partial class MonitorWindow:Window
         var save=ActionButton("Save",()=>{
             cfg.SetVisible(bands,modes);cfg.Light=theme.IsChecked==true;
             cfg.ActivatorChecks=(RosterInterval)interval.SelectedIndex;
+            cfg.HighlightWs=highlight.IsChecked==true;
+            cfg.WsPort=(int)(port.Value??2238);
+            StartHighlights();
             if(lastRosterAttempt!=default)
                 nextRosterCheck=ActivatorRoster.NextCheck(lastRosterAttempt,cfg.ActivatorChecks);
                 cfg.AllBandsDay=once.IsChecked==true;
@@ -550,6 +593,7 @@ partial class MonitorWindow:Window
             }
             if(Environment.GetCommandLineArgs().Contains("--files-preview"))tabs.SelectedIndex=1;
             if(Environment.GetCommandLineArgs().Contains("--activators-preview"))tabs.SelectedIndex=2;
+            if(Environment.GetCommandLineArgs().Contains("--ws-preview"))tabs.SelectedIndex=3;
             await Task.Delay(500);
             using var image=new RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height));
             image.Render(dialog);image.Save("options-preview.png");

@@ -21,6 +21,14 @@ Run WWA-monitor.exe on Windows. On Linux, extract the archive and run ./WWA-moni
 3. Toggle the main buttons to narrow the list. Use **By band** to see who is on each band and mode, or **By call** to find every active combination for a station. Click a callsign or combination to copy the callsign, or focus it and press Enter or Ctrl+C. **A− / A+** adjust list text from 11 to 24. Click the number to reset to 14. **Pin** keeps the window on top.
 4. Bands and modes with unworked local signals come first. A green stripe marks those bands. Callsigns line up in columns and each mode starts on its own row. The local count shows visible band and mode combinations. A **green dot** means a recent local RX decode from the activator in an enabled ALL.TXT file. Hover for dial frequency, signal and UTC time. An unmarked call means the station is listed by HamAward without a recent local decode. Reception at your location is not guaranteed.
 
+## WS callsign highlights
+
+In **Options → WS highlights**, enable highlighting and select a loopback UDP port. With GridTracker2, keep WS sending to GridTracker and use its Forward UDP Messages destination (normally 127.0.0.1 port 2238). For direct WS use, match the output port and make sure no other app occupies it. Enable UDP requests in WS.
+
+Black on bright yellow in the WS Band Activity pane means a recent decode from an activator unworked today on that exact band and mode. The monitor uses WS status and enabled ADIF logs independently of the display filters. Leave Hide worked today and the orange Wanted highlight off in WS to avoid conflicts. A filtered decode cannot be made visible by this feature.
+
+The monitor sends only Highlight Callsign messages for the latest period. Earlier lines keep their colors after a contact. No band changes, replies, transmit commands or log edits are sent. The connection status reports sent requests. WS does not acknowledge the rendered color.
+
 ## Checking WS and WSJT-X
 
 Click **Check settings** to read saved profiles. **Choose file** adds .ini or .conf files for this check only. **Recheck** reads the latest saved values. The checker never saves radio settings. Running apps may have unsaved changes. Each file is checked for its current profile only.
