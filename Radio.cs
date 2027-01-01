@@ -1,0 +1,184 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Wwa;
+
+record struct Slot(string Call, int Band, string Mode);
+record Heard(DateTime Utc, string Dial, int Signal);
+record SourceFile(string Path, bool Enabled = true)
+{
+    public bool IsDecode => System.IO.Path.GetFileName(Path).Equals("ALL.TXT", StringComparison.OrdinalIgnoreCase);
+}
+static class Radio
+{
+    internal static readonly int[] Bands = [80,40,20,15,10];
+    internal static readonly string[] Digital = ["FT8","FT4","FT2","RTTY","PSK"];
+    internal static readonly string[] Modes = [..Digital,"CW","SSB"];
+    internal static readonly HashSet<string> Teams = new StreamReader(typeof(Radio).Assembly.GetManifestResourceStream("teams.txt")!)
+        .ReadToEnd().Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+    public static string Mode(string value)
+    {
+        var m=value.ToUpperInvariant().Trim();
+        if(m is "USB" or "LSB")return "SSB";
+        if(m is "PCW")return "CW";
+        if(m.StartsWith("PSK") || m.StartsWith("BPSK") || m.StartsWith("QPSK")) return "PSK";
+        return m;
+    }
+    static int Band(double f) => f switch
+    {
+        >=3.5 and <=4 => 80, >=7 and <=7.3 => 40, >=14 and <=14.35 => 20,
+        >=21 and <=21.45 => 15, >=28 and <=29.7 => 10, _ => 0
+    };
+    static int FromFrequency(string value) => double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var f)?Band(f):0;
+    static readonly Regex Tag=new(@"<(\w+)(?::(\d+)(?::[^>]*)?)?>",RegexOptions.Compiled);
+    public static HashSet<Slot> ParseLog(string data, DateTime utc)
+    {
+        string day=utc.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
+        var result=new HashSet<Slot>();
+        var fields=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        int pos=0;
+        while(pos<data.Length)
+        {
+            var tag=Tag.Match(data,pos);
+            if(!tag.Success) break;
+            pos=tag.Index+tag.Length;
+            var key=tag.Groups[1].Value.ToUpperInvariant();
+            if(key=="EOR" || key=="EOH")
+            {
+                if(key=="EOR" && fields.GetValueOrDefault("QSO_DATE")==day && fields.TryGetValue("CALL",out var call))
+                {
+                    var mode=Mode(fields.GetValueOrDefault("SUBMODE",""));
+                    if(!Modes.Contains(mode))mode=Mode(fields.GetValueOrDefault("MODE",""));
+                    int.TryParse(fields.GetValueOrDefault("BAND","").TrimEnd('m','M'),out var band);
+                    if(band==0) band=FromFrequency(fields.GetValueOrDefault("FREQ",""));
+                    if(Modes.Contains(mode) && Bands.Contains(band)) result.Add(new(call.ToUpperInvariant(),band,mode));
+                }
+                fields.Clear();
+            }
+            else if(int.TryParse(tag.Groups[2].Value,out int size) && size<=data.Length-pos)
+            {
+                if(key=="CALL" && fields.ContainsKey("CALL")) fields.Clear();
+                if(key is "CALL" or "MODE" or "SUBMODE" or "BAND" or "FREQ" or "QSO_DATE")
+                    fields[key]=data.Substring(pos,size).Trim();
+                pos+=size;
+            }
+        }
+        return result;
+    }
+
+    public static IEnumerable<SourceFile> Discover()
+    {
+        var local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var roots=new List<string>{local};
+        if(!OperatingSystem.IsWindows())
+        {
+            roots.Add(Path.Combine(home,".local","share"));
+            if(Environment.GetEnvironmentVariable("XDG_DATA_HOME") is string xdg && xdg.Length>0) roots.Add(xdg);
+        }
+        var files=new List<SourceFile>();
+        foreach(var root in roots.Distinct())
+        {
+            try
+            {
+                foreach(string dir in Directory.GetDirectories(root))
+                {
+                    var name=Path.GetFileName(dir);
+                    if(!Regex.IsMatch(name,@"^(WS|WSJT-X)( - .+)?$",RegexOptions.IgnoreCase)) continue;
+                    foreach(string filename in new[]{"wsjtx_log.adi","ALL.TXT"})
+                    {
+                        var path=Path.Combine(dir,filename);
+                        if(File.Exists(path)) files.Add(new(path,!name.Contains(" - ")));
+                    }
+                }
+            }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
+        }
+        return files.Distinct().OrderByDescending(f=>f.Enabled).ThenBy(f=>f.Path);
+    }
+
+    static readonly Regex Decode=new(@"^(\d{6}_\d{6})\s+([\d.]+)\s+Rx\s+(\S+)\s+([+-]?\d+)\s+\S+\s+\d+\s+(.+)$",RegexOptions.Compiled);
+    public static Dictionary<Slot,Heard> ParseDecodes(string data,DateTime utc)
+    {
+        var heard=new Dictionary<Slot,Heard>();
+        foreach(string line in data.Split('\n').Reverse())
+        {
+            var m=Decode.Match(line);
+            if(!m.Success || !DateTime.TryParseExact("20"+m.Groups[1].Value,"yyyyMMdd_HHmmss",CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out var stamp)) continue;
+            if(utc-stamp>TimeSpan.FromMinutes(3) || stamp>utc.AddSeconds(5)) continue;
+            var freq=m.Groups[2].Value;
+            var band=FromFrequency(freq);
+            var mode=Mode(m.Groups[3].Value);
+            if(band==0 || !Modes.Contains(mode) || !int.TryParse(m.Groups[4].Value,out int db)) continue;
+            var words=m.Groups[5].Value.Split(';')[^1].Trim().ToUpperInvariant().Split(' ',StringSplitOptions.RemoveEmptyEntries);
+            if(words.Length<2) continue;
+            int sender=1;
+            if(words[0]=="CQ" && words.Length>=3 && Regex.IsMatch(words[1],@"^(?:[A-Z]{1,4}|\d{3})$")) sender=2;
+            var call=words[sender].Trim('<','>');
+            if(!Teams.Contains(call)) continue;
+            var slot=new Slot(call,band,mode);
+            if(!heard.TryGetValue(slot,out var old) || old.Utc<stamp) heard[slot]=new(stamp,freq,db);
+        }
+        return heard;
+    }
+}
+
+record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, int Decoders, List<string> Errors);
+class LogReader
+{
+    record Cached(long Size, DateTime Modified, DateTime Day, HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard);
+    readonly Dictionary<string,Cached> cache=new();
+    readonly Dictionary<string,DateTime> unavailableSince=new();
+    public Snapshot Read(IEnumerable<SourceFile> files, DateTime now)
+    {
+        var worked=new HashSet<Slot>();
+        var heard=new Dictionary<Slot,Heard>();
+        int logs=0,decoders=0;
+        var errors=new List<string>();
+        var enabled=files.Where(f=>f.Enabled).ToArray();
+        foreach(var removed in cache.Keys.Except(enabled.Select(f=>f.Path)).ToArray())
+        {
+            cache.Remove(removed);unavailableSince.Remove(removed);
+        }
+        foreach(var file in enabled)
+        {
+            try
+            {
+                var info=new FileInfo(file.Path);
+                if(!info.Exists)throw new FileNotFoundException("File not found");
+                if(!cache.TryGetValue(file.Path,out var c) || c.Day!=now.Date || c.Modified!=info.LastWriteTimeUtc || c.Size!=info.Length)
+                {
+                    using var stream=new FileStream(file.Path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                    if(file.IsDecode && stream.Length>524288) stream.Seek(-524288,SeekOrigin.End);
+                    using var reader=new StreamReader(stream);
+                    var text=reader.ReadToEnd();
+                    if(!file.IsDecode && string.IsNullOrWhiteSpace(text) && c?.Worked.Count>0 && c.Day==now.Date)
+                        throw new InvalidDataException("Log is temporarily empty");
+                    if(!file.IsDecode && !string.IsNullOrWhiteSpace(text) && !text.Contains("<eor>",StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("No ADIF records");
+                    c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?[]:Radio.ParseLog(text,now),file.IsDecode?Radio.ParseDecodes(text,now):[]);
+                    if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");
+                    cache[file.Path]=c;
+                }
+                unavailableSince.Remove(file.Path);
+                if(file.IsDecode) decoders++; else logs++;
+                worked.UnionWith(c.Worked);
+                foreach(var (slot,h) in c.Heard)
+                    if(now-h.Utc<TimeSpan.FromMinutes(3) && (!heard.TryGetValue(slot,out var other) || other.Utc<h.Utc)) heard[slot]=h;
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            {
+                unavailableSince.TryAdd(file.Path,now);
+                bool cached=false;
+                if(!file.IsDecode && cache.TryGetValue(file.Path,out var previous) && previous.Day==now.Date
+                    && now-unavailableSince[file.Path]<TimeSpan.FromSeconds(30)){
+                    worked.UnionWith(previous.Worked);cached=true;
+                }
+                errors.Add(file.Path+" — "+ex.Message+(cached?" (last reading retained)":""));
+            }
+        }
+        return new(worked,heard,logs,decoders,errors);
+    }
+}

@@ -1,0 +1,93 @@
+name: Build and release
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {rid: win-x64, os: windows-latest}
+          - {rid: win-arm64, os: windows-latest}
+          - {rid: linux-x64, os: ubuntu-latest}
+          - {rid: linux-arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish self-contained executable
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          version=$(dotnet msbuild -nologo -getProperty:Version)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          dotnet publish -c Release -r "$RID" --self-contained true -o package
+          cp README.md icon.png package/
+      - name: Test Windows build
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $p = Start-Process ./package/WWA-monitor.exe -ArgumentList '--self-test','--stress' -Wait -PassThru
+          exit $p.ExitCode
+      - name: Test Linux build
+        if: runner.os == 'Linux'
+        run: |
+          ./package/WWA-monitor --self-test --stress
+          if ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update && sudo apt-get install -y xvfb xauth
+          fi
+          xvfb-run -a ./package/WWA-monitor --smoke-test --update-preview
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: tar -czf WWA-monitor-${{ matrix.rid }}.tar.gz -C package WWA-monitor README.md icon.png
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path package/* -DestinationPath WWA-monitor-${{ matrix.rid }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.rid }}
+          path: WWA-monitor-${{ matrix.rid }}.*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: dist
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          flags=()
+          title="${TAG#v}"
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$TAG" == v0.1.0-beta ]]; then title="0.1 beta"; fi
+          gh release create "$TAG" --verify-tag "${flags[@]}" --title "WWA-monitor $title" \
+            --notes "Find unworked WWA activators by band and mode, with locally heard stations first. Includes read-only WS and WSJT-X checks, multiple ADIF logs, light and dark themes, and optional skipping of new versions.
+
+          Download the archive for your OS and processor. Choose x64 for most Intel or AMD computers, or ARM64 for Windows on Arm and 64-bit ARM Linux. Extract it and run WWA-monitor. The .NET runtime is included. Windows builds are unsigned." \
+            *.zip *.tar.gz SHA256SUMS.txt

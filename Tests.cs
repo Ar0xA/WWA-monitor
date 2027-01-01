@@ -1,0 +1,85 @@
+namespace Wwa;
+static class Tests
+{
+    public static async Task<int> Run(string[] args)
+    {
+        void Check(bool ok,string name){if(!ok)throw new Exception(name);}
+        const string releases="""[{"draft":true,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"v0.1.0-beta.2"},{"draft":false,"tag_name":"v0.1.0-beta.10"},{"draft":false,"tag_name":"v0.1.0-beta.11/other"}]""";
+        Check(Updates.Select(releases,"0.1.0-beta",null)=="v0.1.0-beta.10","ordered beta updates");
+        Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.10")==null,"skip only latest");
+        Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.2")=="v0.1.0-beta.10","newer after skip");
+        Check(Updates.Select(releases,"0.1.0",null)==null,"no downgrade");
+        Check(Updates.Select(releases.Replace("beta.10","beta"),"0.1.0-beta.2",null)==null,"same release");
+        Check(Updates.Select(releases.Replace("-beta.10",""),"0.1.0-beta",null)=="v0.1.0","stable after beta");
+        var now=new DateTime(2027,1,1,12,0,0,DateTimeKind.Utc);
+        string qso="<CALL:6>EM0WWA <qso_date:8>20270101 <band:3>20m <mode:4>MFSK <submode:3>FT4 <eor>";
+        var log=Radio.ParseLog("header<EOH>"+qso+qso+qso.Replace("FT4","FT2"),now);
+        Check(log.Count==2 && log.Contains(new("EM0WWA",20,"FT4")),"ADIF and dedup");
+        Check(!Radio.ParseLog(qso,now.AddDays(1)).Any(),"midnight UTC");
+        var cfg=new Settings();
+        Check(!cfg.Done(new("EM0WWA",40,"FT4"),log)&&!cfg.Done(new("EM0WWA",20,"FT8"),log),"separate slots");
+        cfg.AllBandsDay=true;
+        Check(cfg.Done(new("EM0WWA",40,"FT8"),log),"whole day");
+        cfg.SetVisible([20,40],["FT8","CW","SSB"]);
+        Check(cfg.Matches(new("EM0WWA",20,"CW"))&&!cfg.Matches(new("EM0WWA",20,"FT4"))&&!cfg.Matches(new("EM0WWA",80,"CW")),"quick filter subset");
+        Check(Radio.ParseLog(qso.Replace("MFSK","SSB ").Replace("FT4","USB"),now).Contains(new("EM0WWA",20,"SSB")),"sideband mapping");
+        Check(Radio.ParseLog(qso.Replace("<mode:4>MFSK <submode:3>FT4","<mode:2>CW"),now).Contains(new("EM0WWA",20,"CW")),"CW");
+        var h=Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ WWA SP9HAN JO90\n270101_115945 14.074 Rx FT8 -14 0.1 230 CQ IR0AWW JN77\n270101_115945 14.074 Rx FT8 -13 0.1 500 EM0WWA PA0ABC 73\n270101_115500 14.074 Rx FT8 -13 0.1 500 CQ EM0WWA KO50",now);
+        Check(h.Count==1 && h.ContainsKey(new("IR0AWW",20,"FT8")),"local sender, age and directed CQ");
+        var sample="award_log_online_user_list_container award_log_online_user_callsign_container qrz.com/db/SX27W'> SX27W </a> award_log_online_user_band'> 40 RTTY ";
+        Check(Feed.Parse(sample).Contains(new("SX27W",40,"RTTY")),"feed");
+        Check(Feed.Parse(sample+sample).Count==1,"one row for multiple operators");
+        Check(Feed.Parse(sample.Replace("40 RTTY","17 FT8")).Count==0,"exclude WARC");
+        Check(Feed.Parse(sample.Replace("40 RTTY","80 PSK31")).Contains(new("SX27W",80,"PSK")),"PSK");
+        try {Feed.Parse("no on-air data");throw new Exception("incomplete page accepted");}
+        catch(InvalidDataException){}
+        Check(Radio.ParseDecodes("270101_115945 14.074 Tx FT8 0 0.1 230 CQ IR0AWW JN77",now).Count==0,"ignore own transmission");
+        Check(Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ WWA SP9HAN JO90",now).Count==0,"directed CQ hunter");
+        Check(Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ DX EM0WWA JO90",now).Count==1,"directed CQ activator");
+        Check(Radio.Teams.Count==110 && Radio.Mode("PSK31")=="PSK","roster");
+        var combinations=(from call in Radio.Teams from band in Radio.Bands from mode in Radio.Modes select new Slot(call,band,mode)).ToArray();
+        foreach(var byCall in new[]{true,false}){
+            var groups=MonitorWindow.Grouped(combinations,byCall).ToList();
+            Check(groups.Count==(byCall?110:35) && groups.SelectMany(g=>g).ToHashSet().SetEquals(combinations),"group view coverage");
+        }
+        var temp=Directory.CreateTempSubdirectory("wwa-test-");
+        string[] paths=["digital.adi","cw.adi","voice.adif","duplicate.adi"];
+        var inputs=paths.Select(p=>new SourceFile(Path.Combine(temp.FullName,p))).ToList();
+        try{
+            File.WriteAllText(inputs[0].Path,qso);
+            File.WriteAllText(inputs[1].Path,"<BAND:3>20M <MODE:2>CW <QSO_DATE:8:D>20270101\n<CALL:6>em0wwa <EOR>");
+            File.WriteAllText(inputs[2].Path,"<mode:3>SSB <call:6>EM0WWA <freq:6>14.250 <qso_date:8>20270101 <eor>");
+            File.WriteAllText(inputs[3].Path,qso);
+            var read=new LogReader();
+            var combined=read.Read(inputs,now);
+            Check(combined.Logs==4 && combined.Worked.SetEquals([new("EM0WWA",20,"FT4"),new("EM0WWA",20,"CW"),new("EM0WWA",20,"SSB")]),"multi-logger merge");
+            Check(read.Read(inputs,now.AddDays(1)).Worked.Count==0,"cached log rollover");
+            File.AppendAllText(inputs[0].Path,qso.Replace("20270101","20270102"));
+            Check(read.Read(inputs,now.AddDays(1)).Worked.Count==1,"log changes");
+        }finally{
+            foreach(var input in inputs)File.Delete(input.Path);
+            temp.Delete();
+        }
+        const string common="[MultiSettings]\nOther\\Common\\HideB4=true\n[Configuration]\nTwoDays=false\n[Common]\nHideToday=true\nHideB4=false";
+        Check(!ConfigCheck.Inspect(common).NeedsReview,"today only and inactive profile");
+        Check(ConfigCheck.Inspect(common.Replace("TwoDays=false","TwoDays=true")).NeedsReview,"two-day block");
+        Check(ConfigCheck.Inspect(common.Replace("HideB4=false","HideB4=true")).NeedsReview,"prior band block");
+        Check(ConfigCheck.Inspect("[General]\n").NeedsReview,"incomplete settings");
+        var unknown=ConfigCheck.Inspect(common+"\nUnifiedDecodeRules=invalid");
+        Check(unknown.NeedsReview&&!unknown.Findings.Any(s=>s.Contains("resets at")),"unknown unified filters override stale legacy flags");
+        foreach(var file in ConfigCheck.Discover([]).Where(f=>!Path.GetFileName(f).Contains(" - "))){
+            var report=ConfigCheck.Read(file);
+            Console.WriteLine(Path.GetFileName(file)+" | "+report.Verdict+" | "+string.Join(" ",report.Findings));
+        }
+        if(args.Contains("--stress"))await Stress.Run();
+        var files=Radio.Discover().ToList();
+        var local=new LogReader().Read(files,DateTime.UtcNow);
+        Console.WriteLine($"Passed. Logs {local.Logs}, decode files {local.Decoders}, slots today {local.Worked.Count}, errors {local.Errors.Count}");
+        if(args.Contains("--online")){
+            var live=await Feed.Fetch();
+            Console.WriteLine($"OnAir: {live.Count} slots, {live.Select(s=>s.Call).Distinct().Count()} stations, {live.Except(local.Worked).Count()} available");
+            if(live.Count==0)return 2;
+        }
+        return 0;
+    }
+}

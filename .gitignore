@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+*.adi
+*.adif
+*.log
+ALL.TXT
+*.ini
+*-preview.png
+*.md
+!README.md
