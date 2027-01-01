@@ -85,9 +85,11 @@ jobs:
           flags=()
           title="${TAG#v}"
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          if [[ "$TAG" == v0.2.0-beta ]]; then title="0.2 beta"; fi
+          if [[ "$TAG" == v0.2.0-beta.2 ]]; then title="0.2 beta 2"; fi
           gh release create "$TAG" --verify-tag "${flags[@]}" --title "WWA-monitor $title" \
-            --notes "New in 0.2 beta — WWA-monitor now checks HamAward's public January 2027 Teams list at startup and daily at midnight UTC. It validates the list before saving, rechecks recent local decodes, and keeps working with the last good list offline. Hover over the footer count for the last check.
+            --notes "WWA-monitor now checks HamAward's January 2027 Teams list at startup and every hour. In **Options → Activators**, view the current callsigns or switch to midnight UTC or startup-only checks.
+
+          The monitor validates each list before saving it and rechecks recent local decodes when the list changes. If a check fails, the last verified list stays in use. Hover over the footer count to see the last check.
 
           Download the archive for your OS and processor. Choose x64 for most Intel or AMD computers, or ARM64 for Windows on Arm and 64-bit ARM Linux. Extract it and run WWA-monitor. The .NET runtime is included. Windows builds are unsigned." \
             *.zip *.tar.gz SHA256SUMS.txt
