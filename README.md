@@ -35,9 +35,15 @@ The [2027 rules, sections 4–7](https://hamaward.cloud/wwa/rules) give credit o
 
 The count represents active combinations matching your filters. Worked status is estimated from your local ADIF records using QSO_DATE, CALL, BAND or FREQ and MODE or SUBMODE. It resets at 00:00 UTC. Duplicate contacts count once. **Show worked** brings back active matches with a check mark. This is not an official score or confirmation service.
 
-HamAward's public OnAir page is checked about once per minute. A feed outage is marked in the footer and online results expire after three minutes. The website may change. Local detection uses the [team list](https://hamaward.cloud/wwa/teams) from January 1, 2027 and the most recent 512 KiB of each enabled ALL.TXT file, with a three-minute window. Incoming contacts and changes to log files are checked about every four seconds. The app never writes to the logs, uploads them or controls the radio.
+HamAward's public OnAir page is checked about once per minute. A feed outage is marked in the footer and online results expire after three minutes. The website may change. Local detection checks the most recent 512 KiB of each enabled ALL.TXT file, with a three-minute window. Incoming contacts and changes to log files are checked about every four seconds. The app never writes to the logs, uploads them or controls the radio.
 
 On Windows the app searches the Local AppData folder. On Linux it searches XDG_DATA_HOME and ~/.local/share for WS, WSJT-X and named profiles. Preferences are stored in WWA-monitor/settings.json under the system application data directory. Remove in the file list only removes a reference.
+
+## Activator list
+
+At startup and midnight UTC, the app checks the public [HamAward Teams page](https://hamaward.cloud/wwa/teams) for January 2027. Only team callsigns count. Operator callsigns are excluded. Hover over the activator count in the footer to see when the list was checked.
+
+The app validates the event, team count, callsigns and overlap with the original list before replacing its local copy. When the roster changes, the previous list is retained. If the check fails, the app retries in an hour and continues using its last good list. On startup it tries activators-2027-01.json, its .previous backup, then the original list built into the app. No login or separate download is required.
 
 ## Development
 

@@ -99,7 +99,7 @@ static class Radio
     }
 
     static readonly Regex Decode=new(@"^(\d{6}_\d{6})\s+([\d.]+)\s+Rx\s+(\S+)\s+([+-]?\d+)\s+\S+\s+\d+\s+(.+)$",RegexOptions.Compiled);
-    public static Dictionary<Slot,Heard> ParseDecodes(string data,DateTime utc)
+    public static Dictionary<Slot,Heard> ParseDecodes(string data,DateTime utc,IReadOnlySet<string>? teams=null)
     {
         var heard=new Dictionary<Slot,Heard>();
         foreach(string line in data.Split('\n').Reverse())
@@ -117,7 +117,7 @@ static class Radio
             int sender=1;
             if(words[0]=="CQ" && words.Length>=3 && Regex.IsMatch(words[1],@"^(?:[A-Z]{1,4}|\d{3})$")) sender=2;
             var call=words[sender].Trim('<','>');
-            if(!Teams.Contains(call)) continue;
+            if(!(teams??Teams).Contains(call)) continue;
             var slot=new Slot(call,band,mode);
             if(!heard.TryGetValue(slot,out var old) || old.Utc<stamp) heard[slot]=new(stamp,freq,db);
         }
@@ -131,8 +131,13 @@ class LogReader
     record Cached(long Size, DateTime Modified, DateTime Day, HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard);
     readonly Dictionary<string,Cached> cache=new();
     readonly Dictionary<string,DateTime> unavailableSince=new();
-    public Snapshot Read(IEnumerable<SourceFile> files, DateTime now)
+    IReadOnlySet<string>? lastRoster;
+    public Snapshot Read(IEnumerable<SourceFile> files, DateTime now,IReadOnlySet<string>? teams=null)
     {
+        if(!ReferenceEquals(lastRoster,teams)){
+            foreach(var path in cache.Keys.Where(p=>new SourceFile(p).IsDecode).ToArray())cache.Remove(path);
+            lastRoster=teams;
+        }
         var worked=new HashSet<Slot>();
         var heard=new Dictionary<Slot,Heard>();
         int logs=0,decoders=0;
@@ -158,7 +163,7 @@ class LogReader
                         throw new InvalidDataException("Log is temporarily empty");
                     if(!file.IsDecode && !string.IsNullOrWhiteSpace(text) && !text.Contains("<eor>",StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("No ADIF records");
-                    c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?[]:Radio.ParseLog(text,now),file.IsDecode?Radio.ParseDecodes(text,now):[]);
+                    c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?[]:Radio.ParseLog(text,now),file.IsDecode?Radio.ParseDecodes(text,now,teams):[]);
                     if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");
                     cache[file.Path]=c;
                 }

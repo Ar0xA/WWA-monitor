@@ -55,6 +55,9 @@ partial class MonitorWindow:Window
     DateTime fetched=DateTime.MinValue,nextFetch,nextLog;
     bool fetching,scanning,failed,closed,saveFailed;
     int fileVersion;
+    ActivatorRoster roster;
+    DateTime nextRosterCheck;
+    string rosterInfo="Checking HamAward teams…";
     DateTime logDay;
     string lastDisplay="";
     int renderNumber;
@@ -94,6 +97,7 @@ partial class MonitorWindow:Window
     public MonitorWindow(string[] args)
     {
         smoke=args.Contains("--smoke-test");
+        roster=smoke?ActivatorRoster.Bundled:ActivatorRoster.Load(ActivatorRoster.CachePath);
         cfg=smoke?new Settings{Files=Radio.Discover().ToList()}:Settings.Load();
         exercise=smoke && args.Contains("--exercise");
         if(smoke){
@@ -189,10 +193,33 @@ partial class MonitorWindow:Window
     void Tick()
     {
         var now=DateTime.UtcNow;
+        if(!smoke && now>=nextRosterCheck)RefreshRoster();
         clock.Text=now.ToString("HH:mm:ss 'UTC'");
         if((now>=nextLog || logDay!=now.Date) && !scanning) Scan();
         if(now>=nextFetch && !fetching) Poll();
         if(fetched!=DateTime.MinValue && now-fetched>TimeSpan.FromMinutes(3) && online.Count>0){online.Clear();RenderList();}
+    }
+    async void RefreshRoster()
+    {
+        nextRosterCheck=DateTime.MaxValue;
+        try{
+            var updated=await ActivatorRoster.Fetch();
+            if(closed)return;
+            bool saved=updated.Save(ActivatorRoster.CachePath);
+            if(!updated.Calls.SetEquals(roster.Calls)){
+                fileVersion++;
+                nextLog=DateTime.MinValue;
+            }else updated=updated with {Calls=roster.Calls};
+            roster=updated;
+            nextRosterCheck=DateTime.UtcNow.Date.AddDays(1);
+            rosterInfo=$"HamAward teams checked {roster.CheckedUtc:yyyy-MM-dd HH:mm} UTC"+
+                (saved?"":" · Could not save offline copy");
+        }catch(Exception){
+            nextRosterCheck=DateTime.UtcNow.AddHours(1);
+            rosterInfo=(roster==ActivatorRoster.Bundled?"Using bundled list":$"Using list from {roster.CheckedUtc:yyyy-MM-dd HH:mm} UTC")
+                +" · HamAward check failed, retrying in an hour";
+        }
+        if(!closed)RenderList();
     }
     async void Scan()
     {
@@ -202,7 +229,8 @@ partial class MonitorWindow:Window
                 var version=fileVersion;
                 var paths=cfg.Files.ToArray();
                 var started=DateTime.UtcNow;
-                var result=await Task.Run(()=>reader.Read(paths,started));
+                var calls=roster.Calls;
+                var result=await Task.Run(()=>reader.Read(paths,started,calls));
                 if(version!=fileVersion || started.Date!=DateTime.UtcNow.Date)continue;
                 local=result;logDay=started.Date;
                 break;
@@ -254,7 +282,8 @@ partial class MonitorWindow:Window
         feed.Foreground=B(failed?Orange:Muted);
         feed.Text=failed?(stale?"●  HamAward offline · local only":"●  Last HamAward data "+fetched.ToString("HH:mm:ss")+" UTC"):
             fetched==DateTime.MinValue?"Connecting to HamAward…":"●  HamAward  "+fetched.ToString("HH:mm:ss")+" UTC";
-        status.Text=$"{local.Logs} ADIF  ·  {local.Decoders} ALL.TXT  ·  00:00 UTC reset";
+        status.Text=$"{roster.Calls.Count} activators  ·  {local.Logs} ADIF  ·  {local.Decoders} ALL.TXT  ·  00:00 UTC reset";
+        ToolTip.SetTip(status,rosterInfo);
         note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             local.Logs==0?"No ADIF log loaded · select Options → Log files to hide worked stations.":"";

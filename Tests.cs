@@ -45,7 +45,26 @@ static class Tests
         var temp=Directory.CreateTempSubdirectory("wwa-test-");
         string[] paths=["digital.adi","cw.adi","voice.adif","duplicate.adi"];
         var inputs=paths.Select(p=>new SourceFile(Path.Combine(temp.FullName,p))).ToList();
+        var cache=Path.Combine(temp.FullName,"teams.json");
+        var decode=new SourceFile(Path.Combine(temp.FullName,"ALL.TXT"));
         try{
+            string html="WWA Jan-2027 $('#total_callsigns').html('111')"+
+                string.Concat(Radio.Teams.Append("T9ABC").Select(c=>$"<div class=\"wwa_teams_head_id\"><a href=\"https://www.qrz.com/db/{c}\">{c}</a></div><a href=\"https://www.qrz.com/db/X1OP\">X1OP</a>"));
+            var fresh=ActivatorRoster.Parse(html,now);
+            Check(fresh.Calls.Contains("T9ABC")&&!fresh.Calls.Contains("X1OP"),"team versus operator");
+            Check(fresh.Save(cache)&&ActivatorRoster.Load(cache).Calls.SetEquals(fresh.Calls),"offline roster");
+            foreach(var bad in new[]{html.Replace("Jan-2027","Jan-2026"),html.Replace("111","112"),html.Replace("T9ABC","SX27W"),"offline"}){
+                try{ActivatorRoster.Parse(bad,now).Save(cache);throw new Exception("bad list accepted");}
+                catch(InvalidDataException){}
+                Check(ActivatorRoster.Load(cache).Calls.SetEquals(fresh.Calls),"preserve roster");
+            }
+            var decoder=new LogReader();
+            File.WriteAllText(decode.Path,"270101_115945 14.074 Rx FT8 -14 0.1 230 CQ T9ABC JO90");
+            Check(decoder.Read([decode],now,Radio.Teams).Heard.Count==0 &&
+                  decoder.Read([decode],now,fresh.Calls).Heard.Count==1,"refresh unchanged local decode file");
+            Check((ActivatorRoster.Bundled with {CheckedUtc=now.AddDays(1)}).Save(cache),"replace roster");
+            File.WriteAllText(cache,"broken");
+            Check(ActivatorRoster.Load(cache).Calls.Contains("T9ABC"),"recover previous roster");
             File.WriteAllText(inputs[0].Path,qso);
             File.WriteAllText(inputs[1].Path,"<BAND:3>20M <MODE:2>CW <QSO_DATE:8:D>20270101\n<CALL:6>em0wwa <EOR>");
             File.WriteAllText(inputs[2].Path,"<mode:3>SSB <call:6>EM0WWA <freq:6>14.250 <qso_date:8>20270101 <eor>");
@@ -58,6 +77,7 @@ static class Tests
             Check(read.Read(inputs,now.AddDays(1)).Worked.Count==1,"log changes");
         }finally{
             foreach(var input in inputs)File.Delete(input.Path);
+            File.Delete(cache);File.Delete(cache+".previous");File.Delete(decode.Path);
             temp.Delete();
         }
         const string common="[MultiSettings]\nOther\\Common\\HideB4=true\n[Configuration]\nTwoDays=false\n[Common]\nHideToday=true\nHideB4=false";
@@ -76,6 +96,8 @@ static class Tests
         var local=new LogReader().Read(files,DateTime.UtcNow);
         Console.WriteLine($"Passed. Logs {local.Logs}, decode files {local.Decoders}, slots today {local.Worked.Count}, errors {local.Errors.Count}");
         if(args.Contains("--online")){
+            var roster=await ActivatorRoster.Fetch();
+            Console.WriteLine($"HamAward teams: {roster.Calls.Count}, added: {string.Join(",",roster.Calls.Except(Radio.Teams))}, missing: {string.Join(",",Radio.Teams.Except(roster.Calls))}");
             var live=await Feed.Fetch();
             Console.WriteLine($"OnAir: {live.Count} slots, {live.Select(s=>s.Call).Distinct().Count()} stations, {live.Except(local.Worked).Count()} available");
             if(live.Count==0)return 2;
