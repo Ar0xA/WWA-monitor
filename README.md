@@ -4,9 +4,11 @@ Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you ca
 
 **[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases)** · [Quick start](#quick-start) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
 
-![WWA-monitor showing three locally heard opportunities on 40 m, with FT8 and FT2 on separate rows](screenshot.png)
+![WWA-monitor 1.0.0 RC1 showing four locally heard FT8 activators on 20 m and 40 m, with daily and event scores above the filters](screenshot.png)
 
-On **40 m**, this station heard GB2WWA on both FT8 and FT2, plus IR1WWA on FT8. That's three scoring opportunities from two activators.
+**Where to tune first?** The green dots show that this receiver heard **A43WWA** and **SN4WWA** on **20 m FT8**, plus **LZ0WWA** and **SX27W** on **40 m FT8**. Click **Heard only** to narrow the list to those four.
+
+Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Download 1.0.0 RC1](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.1)
 
 ## Quick start
 
@@ -22,7 +24,13 @@ On **40 m**, this station heard GB2WWA on both FT8 and FT2, plus IR1WWA on FT8. 
 
 ## Your points
 
-Without a usable log, click **Calculate score** to open **Options → Log files**. Select an ADIF file and save. Activity is visible without a log, but worked status and UDP highlighting require log data. A readable log with no eligible contacts shows zero points.
+You can browse activity without a log. To enable scoring and worked status, click **Calculate score**, select one or more ADIF files in **Log files**, then click **Save**.
+
+| What you see | What it means |
+| --- | --- |
+| **Worked status unknown** | No usable ADIF is available. An empty file needs at least one complete contact with a callsign and date. UDP highlighting waits for log data. |
+| **0 points** | A log loaded successfully, but no contacts qualify for the selected callsign, band, mode and period. |
+| **Partial** | Some logs are unavailable. Check **Options → Log files**. During an incomplete rewrite, the monitor can retain the previous contacts for up to 30 seconds. |
 
 The score row shows your callsign, **Today** (UTC) and **Total** (January 2027). Choose **Mixed**, **SSB**, **CW** or **DIGI** and a band to filter both numbers. Choose **Mixed** and **All bands** to return to the overall score. Hover over the numbers for QSO counts. These local estimates do not determine official credit or eligibility for a ranking.
 
@@ -34,7 +42,7 @@ The score filters are independent of the live station list. A contact remains in
 
 | Indicator or control | Meaning |
 | --- | --- |
-| Green stripe and **●** | Your station heard an unworked activator on this band. The dot identifies the call. Hover for frequency, signal and UTC time. |
+| Green stripe and **●** | Your receiver heard the marked call on this band and mode within the last three minutes. Hover for frequency, signal and UTC time. |
 | Plain callsign | HamAward reports activity, but there's no recent local decode for this combination. |
 | **Heard only** | Show only recent local decodes. |
 | **Show worked** and **✓** | Bring back active combinations already logged today. A tick marks each one. |
@@ -122,7 +130,7 @@ To update the app, close it and extract the new archive. Installation is manual.
 
 - Windows searches Local AppData. Linux searches `XDG_DATA_HOME` and `~/.local/share`. Named profiles start disabled.
 - Settings and the cached activator list are in `WWA-monitor` under the system application data directory. Removing a file from Options only removes its reference.
-- WWA-monitor reads `QSO_DATE`, `CALL`, `BAND` or `FREQ`, and `MODE` or `SUBMODE` from ADIF. It never uploads your logs.
+- WWA-monitor reads `QSO_DATE`, `CALL`, `BAND` or `FREQ`, `MODE` or `SUBMODE`, and `STATION_CALLSIGN` or `OPERATOR` from ADIF. It never uploads your logs.
 - Linux needs X11 or XWayland, fontconfig and the usual .NET system libraries. Windows builds are unsigned.
 
 </details>

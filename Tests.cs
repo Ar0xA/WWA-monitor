@@ -43,11 +43,11 @@ static class Tests
         Check(Radio.ParseDecodes("270101_115945 14.074 Tx FT8 0 0.1 230 CQ IR0AWW JN77",now).Count==0,"ignore own transmission");
         Check(Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ WWA SP9HAN JO90",now).Count==0,"directed CQ hunter");
         Check(Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ DX EM0WWA JO90",now).Count==1,"directed CQ activator");
-        Check(Radio.Teams.Count==110 && Radio.Mode("PSK31")=="PSK","roster");
+        Check(Radio.Teams.Count==111 && Radio.Mode("PSK31")=="PSK","roster");
         var combinations=(from call in Radio.Teams from band in Radio.Bands from mode in Radio.Modes select new Slot(call,band,mode)).ToArray();
         foreach(var byCall in new[]{true,false}){
             var groups=MonitorWindow.Grouped(combinations,byCall).ToList();
-            Check(groups.Count==(byCall?110:35) && groups.SelectMany(g=>g).ToHashSet().SetEquals(combinations),"group view coverage");
+            Check(groups.Count==(byCall?Radio.Teams.Count:35) && groups.SelectMany(g=>g).ToHashSet().SetEquals(combinations),"group view coverage");
         }
         var temp=Directory.CreateTempSubdirectory("wwa-test-");
         string[] paths=["digital.adi","cw.adi","voice.adif","duplicate.adi"];
@@ -55,12 +55,12 @@ static class Tests
         var cache=Path.Combine(temp.FullName,"teams.json");
         var decode=new SourceFile(Path.Combine(temp.FullName,"ALL.TXT"));
         try{
-            string html="WWA Jan-2027 $('#total_callsigns').html('111')"+
+            string html=$"WWA Jan-2027 $('#total_callsigns').html('{Radio.Teams.Count+1}')"+
                 string.Concat(Radio.Teams.Append("T9ABC").Select(c=>$"<div class=\"wwa_teams_head_id\"><a href=\"https://www.qrz.com/db/{c}\">{c}</a></div><a href=\"https://www.qrz.com/db/X1OP\">X1OP</a>"));
             var fresh=ActivatorRoster.Parse(html,now);
             Check(fresh.Calls.Contains("T9ABC")&&!fresh.Calls.Contains("X1OP"),"team versus operator");
             Check(fresh.Save(cache)&&ActivatorRoster.Load(cache).Calls.SetEquals(fresh.Calls),"offline roster");
-            foreach(var bad in new[]{html.Replace("Jan-2027","Jan-2026"),html.Replace("111","112"),html.Replace("T9ABC","SX27W"),"offline"}){
+            foreach(var bad in new[]{html.Replace("Jan-2027","Jan-2026"),html.Replace($".html('{Radio.Teams.Count+1}')",".html('1')"),html.Replace("T9ABC","SX27W"),"offline"}){
                 try{ActivatorRoster.Parse(bad,now).Save(cache);throw new Exception("bad list accepted");}
                 catch(InvalidDataException){}
                 Check(ActivatorRoster.Load(cache).Calls.SetEquals(fresh.Calls),"preserve roster");
