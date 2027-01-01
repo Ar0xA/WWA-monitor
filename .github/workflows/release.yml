@@ -85,11 +85,11 @@ jobs:
           flags=()
           title="${TAG#v}"
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          if [[ "$TAG" == v0.2.0-beta.2 ]]; then title="0.2 beta 2"; fi
+          if [[ "$TAG" == v0.3.0-beta ]]; then title="0.3 beta"; fi
           gh release create "$TAG" --verify-tag "${flags[@]}" --title "WWA-monitor $title" \
-            --notes "WWA-monitor now checks HamAward's January 2027 Teams list at startup and every hour. In **Options → Activators**, view the current callsigns or switch to midnight UTC or startup-only checks.
+            --notes "WWA-monitor can now highlight unworked activators in **WS and WSJT-X**. Black text on bright yellow means the decoded activator is still available today on that exact band and mode. Each decoder is tracked separately.
 
-          The monitor validates each list before saving it and rechecks recent local decodes when the list changes. If a check fails, the last verified list stays in use. Hover over the footer count to see the last check.
+          Enable **Options → WS / WSJT-X Highlighting** and choose Direct (2237), GridTracker forwarding (2238), or your own local UDP port. Enable UDP requests in the decoder. Only callsign colors are sent. Highlights apply to new decodes and cannot reveal lines hidden by the decoder.
 
           Download the archive for your OS and processor. Choose x64 for most Intel or AMD computers, or ARM64 for Windows on Arm and 64-bit ARM Linux. Extract it and run WWA-monitor. The .NET runtime is included. Windows builds are unsigned." \
             *.zip *.tar.gz SHA256SUMS.txt
