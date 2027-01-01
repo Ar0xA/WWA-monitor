@@ -56,6 +56,7 @@ class Settings
     public bool Pin {get;set;}
     public string? SkippedRelease {get;set;}
     public bool Light {get;set;}=true;
+    public RosterInterval ActivatorChecks {get;set;}=RosterInterval.Hourly;
     public bool AllBandsDay {get;set;}
     public static Settings Load()
     {

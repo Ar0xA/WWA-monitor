@@ -57,6 +57,8 @@ partial class MonitorWindow:Window
     int fileVersion;
     ActivatorRoster roster;
     DateTime nextRosterCheck;
+    DateTime lastRosterAttempt;
+    event Action? RosterChanged;
     string rosterInfo="Checking HamAward teams…";
     DateTime logDay;
     string lastDisplay="";
@@ -211,14 +213,15 @@ partial class MonitorWindow:Window
                 nextLog=DateTime.MinValue;
             }else updated=updated with {Calls=roster.Calls};
             roster=updated;
-            nextRosterCheck=DateTime.UtcNow.Date.AddDays(1);
             rosterInfo=$"HamAward teams checked {roster.CheckedUtc:yyyy-MM-dd HH:mm} UTC"+
                 (saved?"":" · Could not save offline copy");
         }catch(Exception){
-            nextRosterCheck=DateTime.UtcNow.AddHours(1);
             rosterInfo=(roster==ActivatorRoster.Bundled?"Using bundled list":$"Using list from {roster.CheckedUtc:yyyy-MM-dd HH:mm} UTC")
-                +" · HamAward check failed, retrying in an hour";
+                +" · HamAward check failed";
         }
+        lastRosterAttempt=DateTime.UtcNow;
+        nextRosterCheck=ActivatorRoster.NextCheck(lastRosterAttempt,cfg.ActivatorChecks);
+        RosterChanged?.Invoke();
         if(!closed)RenderList();
     }
     async void Scan()
@@ -283,7 +286,7 @@ partial class MonitorWindow:Window
         feed.Text=failed?(stale?"●  HamAward offline · local only":"●  Last HamAward data "+fetched.ToString("HH:mm:ss")+" UTC"):
             fetched==DateTime.MinValue?"Connecting to HamAward…":"●  HamAward  "+fetched.ToString("HH:mm:ss")+" UTC";
         status.Text=$"{roster.Calls.Count} activators  ·  {local.Logs} ADIF  ·  {local.Decoders} ALL.TXT  ·  00:00 UTC reset";
-        ToolTip.SetTip(status,rosterInfo);
+        ToolTip.SetTip(status,rosterInfo+(nextRosterCheck==DateTime.MaxValue?"":$" · Next check {nextRosterCheck:HH:mm} UTC"));
         note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             local.Logs==0?"No ADIF log loaded · select Options → Log files to hide worked stations.":"";
@@ -448,9 +451,29 @@ partial class MonitorWindow:Window
         var daily=Text("By default, each band and mode counts separately. Resets at 00:00 UTC.",13,Muted);
         daily.TextWrapping=TextWrapping.Wrap;
         content.Children.Add(new StackPanel{Children={once,daily}});content.Children.Add(theme);
+        var interval=new ComboBox{ItemsSource=new[]{"At startup and every hour","At startup and midnight UTC","At startup only"},
+            SelectedIndex=Enum.IsDefined(cfg.ActivatorChecks)?(int)cfg.ActivatorChecks:0,MinWidth=285};
+        var description=Text("Only the activator list follows this schedule. Live activity still refreshes every minute. If HamAward is unavailable, the last verified list stays in use.",13,Muted);
+        description.TextWrapping=TextWrapping.Wrap;
+        var names=Text("",14);
+        var listTitle=Text("",15,Ink,true);
+        var listStatus=Text("",12,Muted);
+        void RefreshNames(){
+            names.Text=string.Join("    ",roster.Calls.Order(StringComparer.Ordinal));
+            listTitle.Text=$"{roster.Calls.Count} activators  ·  January 2027";
+            listStatus.Text=rosterInfo;
+        }
+        RefreshNames();
+        RosterChanged+=RefreshNames;
+        dialog.Closed+=(_,_)=>RosterChanged-=RefreshNames;
+        names.TextWrapping=TextWrapping.Wrap;
+        var activators=new StackPanel{Spacing=12,Margin=new(0,12,10,0),Children={
+            Text("Check HamAward for activator changes",15,Ink,true),interval,description,
+            listTitle,listStatus,Box(names,Panel,new Thickness(12),8)}};
         var tabs=new TabControl{ItemsSource=new TabItem[]{
             new(){Header="Bands & modes",Content=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
-            new(){Header="Log files",Content=layout}}};
+            new(){Header="Log files",Content=layout},
+            new(){Header="Activators",Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
         var top=new StackPanel{Spacing=6,Margin=new(0,0,0,12)};
         var info=Text("Add multiple ADIF logs from any logger. Matching contacts count once. Optional ALL.TXT files add local decodes. Removing a file here keeps it on disk.",13,Muted);
         info.TextWrapping=TextWrapping.Wrap;top.Children.Add(info);
@@ -495,6 +518,9 @@ partial class MonitorWindow:Window
         actions.Children.Add(ActionButton("Cancel",()=>dialog.Close()));
         var save=ActionButton("Save",()=>{
             cfg.SetVisible(bands,modes);cfg.Light=theme.IsChecked==true;
+            cfg.ActivatorChecks=(RosterInterval)interval.SelectedIndex;
+            if(lastRosterAttempt!=default)
+                nextRosterCheck=ActivatorRoster.NextCheck(lastRosterAttempt,cfg.ActivatorChecks);
                 cfg.AllBandsDay=once.IsChecked==true;
                 if(!cfg.Files.SequenceEqual(files)){
                     fileVersion++;local=new([],[],0,0,[]);cfg.Files=files;
@@ -514,6 +540,8 @@ partial class MonitorWindow:Window
                 ClickNamed(dialog,"FT only");
                 ClickNamed(dialog,"80 m");
                 theme.IsChecked=!theme.IsChecked;
+                tabs.SelectedIndex=2;
+                interval.SelectedIndex=(int)RosterInterval.Daily;
                 tabs.SelectedIndex=1;
                 await Task.Delay(300);
                 ClickNamed(dialog,"Auto-detect");
@@ -521,6 +549,7 @@ partial class MonitorWindow:Window
                 return;
             }
             if(Environment.GetCommandLineArgs().Contains("--files-preview"))tabs.SelectedIndex=1;
+            if(Environment.GetCommandLineArgs().Contains("--activators-preview"))tabs.SelectedIndex=2;
             await Task.Delay(500);
             using var image=new RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height));
             image.Render(dialog);image.Save("options-preview.png");
@@ -532,7 +561,7 @@ partial class MonitorWindow:Window
             if(!cfg.VisibleModes.SetEquals(["FT8","FT4","FT2"])||cfg.VisibleBands.Contains(80)
                 ||cfg.Light!=Environment.GetCommandLineArgs().Contains("--dark")
                 ||!cfg.Bands.SetEquals(cfg.VisibleBands)||!cfg.Modes.SetEquals(cfg.VisibleModes)
-                ||cfg.ShowWorked||cfg.HeardOnly)throw new Exception("UI test failed");
+                ||cfg.ActivatorChecks!=RosterInterval.Daily||cfg.ShowWorked||cfg.HeardOnly)throw new Exception("UI test failed");
             Console.WriteLine("Passed 24 quick toggles, band/mode preset, theme switch, Auto-detect and Save");
         }
         if(smoke)Close();

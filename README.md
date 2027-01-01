@@ -41,9 +41,9 @@ On Windows the app searches the Local AppData folder. On Linux it searches XDG_D
 
 ## Activator list
 
-At startup and midnight UTC, the app checks the public [HamAward Teams page](https://hamaward.cloud/wwa/teams) for January 2027. Only team callsigns count. Operator callsigns are excluded. Hover over the activator count in the footer to see when the list was checked.
+At startup and every hour, the app checks the public [HamAward Teams page](https://hamaward.cloud/wwa/teams) for January 2027. Under **Options → Activators** you can view the list and choose hourly, midnight UTC or startup-only checks. Only team callsigns count. Operator callsigns are excluded. Hover over the activator count in the footer to see when the list was checked.
 
-The app validates the event, team count, callsigns and overlap with the original list before replacing its local copy. When the roster changes, the previous list is retained. If the check fails, the app retries in an hour and continues using its last good list. On startup it tries activators-2027-01.json, its .previous backup, then the original list built into the app. No login or separate download is required.
+The app validates the event, team count, callsigns and overlap with the original list before replacing its local copy. When the roster changes, the previous list is retained. If the check fails, the app waits until the next scheduled check and continues using its last good list. On startup it tries activators-2027-01.json, its .previous backup, then the original list built into the app. No login or separate download is required.
 
 ## Development
 

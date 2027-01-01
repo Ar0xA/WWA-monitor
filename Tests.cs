@@ -12,6 +12,9 @@ static class Tests
         Check(Updates.Select(releases.Replace("beta.10","beta"),"0.1.0-beta.2",null)==null,"same release");
         Check(Updates.Select(releases.Replace("-beta.10",""),"0.1.0-beta",null)=="v0.1.0","stable after beta");
         var now=new DateTime(2027,1,1,12,0,0,DateTimeKind.Utc);
+        Check(ActivatorRoster.NextCheck(now,new Settings().ActivatorChecks)==now.AddHours(1),"hourly by default");
+        Check(ActivatorRoster.NextCheck(now,RosterInterval.Daily)==now.Date.AddDays(1),"daily at midnight UTC");
+        Check(ActivatorRoster.NextCheck(now,RosterInterval.StartupOnly)==DateTime.MaxValue,"startup only");
         string qso="<CALL:6>EM0WWA <qso_date:8>20270101 <band:3>20m <mode:4>MFSK <submode:3>FT4 <eor>";
         var log=Radio.ParseLog("header<EOH>"+qso+qso+qso.Replace("FT4","FT2"),now);
         Check(log.Count==2 && log.Contains(new("EM0WWA",20,"FT4")),"ADIF and dedup");

@@ -4,8 +4,15 @@ using System.Text.RegularExpressions;
 
 namespace Wwa;
 
+enum RosterInterval { Hourly, Daily, StartupOnly }
+
 record ActivatorRoster(DateTime CheckedUtc, HashSet<string> Calls)
 {
+    internal static DateTime NextCheck(DateTime last,RosterInterval interval)=>interval switch{
+        RosterInterval.StartupOnly=>DateTime.MaxValue,
+        RosterInterval.Daily=>last.Date.AddDays(1),
+        _=>last.AddHours(1)
+    };
     internal static readonly ActivatorRoster Bundled=new(DateTime.MinValue,Radio.Teams);
     internal static readonly string CachePath=Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"WWA-monitor","activators-2027-01.json");
