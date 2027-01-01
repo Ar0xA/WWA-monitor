@@ -4,6 +4,7 @@ static class Tests
     public static async Task<int> Run(string[] args)
     {
         void Check(bool ok,string name){if(!ok)throw new Exception(name);}
+        ComparisonTests.Run();
         const string releases="""[{"draft":true,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"v0.1.0-beta.2"},{"draft":false,"tag_name":"v0.1.0-beta.10"},{"draft":false,"tag_name":"v0.1.0-beta.11/other"}]""";
         Check(Updates.Select(releases,"0.1.0-beta",null)=="v0.1.0-beta.10","ordered beta updates");
         Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.10")==null,"skip only latest");

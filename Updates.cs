@@ -14,7 +14,7 @@ static class Updates
     internal static string Display(string v)=>v.Contains("-rc.")
         ?v.TrimStart('v').Replace("-rc."," RC")
         :Regex.Replace(v.TrimStart('v'),@"^(\d+\.\d+)\.0(?=-|$)","$1").Replace('-',' ').Replace("beta.","beta ");
-    internal const string PreviewRelease="v1.0.0-rc.2";
+    internal const string PreviewRelease="v1.0.0-rc.3";
     // Accept only our numeric tags and alpha, beta or rc prereleases.
     static (System.Version Number,int Stage,int Revision)? Parse(string tag)
     {

@@ -138,7 +138,7 @@ partial class MonitorWindow:Window
                     WsStatus("Waiting for current ADIF logs");return false;
                 }
                 return roster.Calls.Contains(s.Call)&&!local.Worked.Contains(s);
-            },WsStatus,()=>{lastRead=nextLog=DateTime.MinValue;fileVersion++;});
+            },WsStatus,()=>{lastRead=nextLog=DateTime.MinValue;fileVersion++;},cfg.IncludeLowConfidence);
             highlights.Listen();
         }catch(System.Net.Sockets.SocketException){WsStatus($"Cannot listen on port {cfg.WsPort}. Check whether another app uses it.");}
     }
@@ -314,7 +314,8 @@ partial class MonitorWindow:Window
                 ClickNamed(this,"Skip this version");
                 if(updateBar.IsVisible||cfg.SkippedRelease!=Updates.PreviewRelease)throw new Exception("Skip failed");
             }
-            if(Environment.GetCommandLineArgs().Contains("--options-preview")) OpenOptions();
+            if(Environment.GetCommandLineArgs().Contains("--compare-preview")) OpenComparison();
+            else if(Environment.GetCommandLineArgs().Contains("--options-preview")) OpenOptions();
             else Close();
         }
     }
@@ -514,6 +515,7 @@ partial class MonitorWindow:Window
             Text("Check HamAward for activator changes",15,Ink,true),interval,description,
             listTitle,listStatus,Box(names,Panel,new Thickness(12),8)}};
         var highlight=new CheckBox{Content="Highlight unworked activators in WS and WSJT-X",IsChecked=cfg.HighlightWs};
+        var uncertain=new CheckBox{Content="Include low-confidence decodes (?)",IsChecked=cfg.IncludeLowConfidence};
         var port=new NumericUpDown{Minimum=1024,Maximum=65535,Value=Math.Clamp(cfg.WsPort,1024,65535),
             Increment=1,FormatString="0",Width=125};
         var link=Text(wsInfo,13,Sky,true);link.TextWrapping=TextWrapping.Wrap;
@@ -530,6 +532,7 @@ partial class MonitorWindow:Window
         var ws=new StackPanel{Spacing=12,Margin=new(0,14,10,0),Children={
             highlight,
             Explain("Black on yellow marks a new decode from an activator you can still work today on the current band and mode. This uses all enabled ADIF logs, independently of the monitor’s display filters."),
+            uncertain,Explain("Messages marked ? may contain decoding errors. Recorded audio is always excluded."),
             Text("Local UDP listening port",14,Ink,true),ports,
             Explain("For a direct connection use the WS or WSJT-X output port. With GridTracker use its Forward UDP Messages port. You can also enter a custom port. Use 127.0.0.1 and enable UDP requests in WS or WSJT-X."),
             Explain("Only callsign colors are sent. Display filters and other highlights can hide or replace them. Earlier lines keep their colors."),
@@ -590,6 +593,7 @@ partial class MonitorWindow:Window
             cfg.SetVisible(bands,modes);cfg.Light=theme.IsChecked==true;
             cfg.ActivatorChecks=(RosterInterval)interval.SelectedIndex;
             cfg.HighlightWs=highlight.IsChecked==true;
+            cfg.IncludeLowConfidence=uncertain.IsChecked==true;
             cfg.WsPort=(int)(port.Value??2237);
             StartHighlights();
             if(lastRosterAttempt!=default)
@@ -616,6 +620,8 @@ partial class MonitorWindow:Window
                 theme.IsChecked=!theme.IsChecked;
                 tabs.SelectedIndex=2;
                 interval.SelectedIndex=(int)RosterInterval.Daily;
+                tabs.SelectedIndex=3;
+                uncertain.IsChecked=true;
                 tabs.SelectedIndex=1;
                 await Task.Delay(300);
                 ClickNamed(dialog,"Auto-detect");
@@ -636,7 +642,7 @@ partial class MonitorWindow:Window
             if(!cfg.VisibleModes.SetEquals(["FT8","FT4","FT2"])||cfg.VisibleBands.Contains(80)
                 ||cfg.Light!=Environment.GetCommandLineArgs().Contains("--dark")
                 ||!cfg.Bands.SetEquals(cfg.VisibleBands)||!cfg.Modes.SetEquals(cfg.VisibleModes)
-                ||cfg.ActivatorChecks!=RosterInterval.Daily||cfg.ShowWorked||cfg.HeardOnly)throw new Exception("UI test failed");
+                ||!cfg.IncludeLowConfidence||cfg.ActivatorChecks!=RosterInterval.Daily||cfg.ShowWorked||cfg.HeardOnly)throw new Exception("UI test failed");
             Console.WriteLine("Passed 24 quick toggles, band/mode preset, theme switch, Auto-detect and Save");
         }
         if(smoke)Close();

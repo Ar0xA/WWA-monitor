@@ -8,7 +8,7 @@ Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you ca
 
 **Where to tune first?** The green dots show that this receiver heard **A43WWA** and **SN4WWA** on **20 m FT8**, plus **LZ0WWA** and **SX27W** on **40 m FT8**. Click **Heard only** to narrow the list to those four.
 
-Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Download 1.0.0 RC1](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.1)
+Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Download the latest release](https://github.com/Ar0xA/WWA-monitor/releases/latest)
 
 ## Quick start
 
@@ -37,6 +37,16 @@ The score row shows your callsign, **Today** (UTC) and **Total** (January 2027).
 The monitor reads your ADIF station callsign, falling back to the operator field. If it finds several event callsigns, choose one in the score row. This selection also applies to worked status and UDP highlighting. Contacts without either tag are included for a single identity and excluded when several are detected. Check the callsigns beside the files in **Options → Log files**.
 
 The score filters are independent of the live station list. A contact remains in your score after the activator goes off air. Missing logs can give partial totals.
+
+### Compare with HamAward
+
+1. Select the callsign, category and band in the score row. Click **Compare**.
+2. Click **Open HamAward**, search for your callsign in **QSO Search** and choose the same category and band.
+3. Copy the results from **Rank** through the last row of the station table, including the callsign and band headings. Return to the monitor and click **Paste & compare**.
+
+The comparison groups callsigns by band and mode. **Logged locally, awaiting credit** lists contacts absent from the copied results. Activator uploads can take time. **Credited on HamAward, missing locally** lists credits absent from the enabled logs.
+
+The table covers the event and has no individual UTC dates. If repeat contacts or an incomplete selection prevent the table from matching the score summary, the monitor withholds the difference lists. Copy fresh results to check again. The comparison runs locally and never changes your logs or worked status.
 
 ## Reading the display
 
@@ -70,6 +80,8 @@ In this WS example, **SN2WWA** is the activator calling CQ. Only its callsign is
 
 3. Enable **Accept UDP requests** in WS or WSJT-X. Save your changes in WWA-monitor.
 4. Look under **Connection** for the decoder, band and mode. After a match, it shows the last highlight request sent.
+
+**Include low-confidence decodes (?)** is off by default. Enable it to highlight tentative live decodes too. Check the callsign before replying. Recorded audio stays excluded, and the same worked-today, band, mode and sender checks still apply.
 
 ### Does it work outside CQ?
 

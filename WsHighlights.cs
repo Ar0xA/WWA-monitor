@@ -16,8 +16,10 @@ sealed class WsHighlights : IDisposable
     readonly Action logged;
     bool stopped;
     public int Port {get;}
-    internal WsHighlights(int port,Func<Slot,bool> needed,Action<string> status,Action logged)
+    readonly bool includeLowConfidence;
+    internal WsHighlights(int port,Func<Slot,bool> needed,Action<string> status,Action logged,bool includeLowConfidence=false)
     {
+        this.includeLowConfidence=includeLowConfidence;
         this.needed=needed;this.status=status;this.logged=logged;
         socket=new UdpClient(new IPEndPoint(IPAddress.Loopback,port));
         Port=((IPEndPoint)socket.Client.LocalEndPoint!).Port;
@@ -110,7 +112,8 @@ sealed class WsHighlights : IDisposable
             var symbol=input.Text();
             if(!MatchesMode(mode,symbol))return;
             var call=Radio.Sender(input.Text());
-            if(input.Byte()!=0||input.Byte()!=0)return; // uncertain or recorded audio
+            var confidenceFlag=input.Byte();
+            if(input.Byte()!=0 || confidenceFlag>1 || (confidenceFlag==1&&!includeLowConfidence))return;
             var slot=new Slot(call,band,mode);
             if(!needed(slot))return;
             var reply=Highlight(client,schema,call);

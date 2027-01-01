@@ -8,15 +8,17 @@ readonly record struct Contact(DateOnly Day,Slot Slot);
 readonly record struct Score(int Today,int Total,int TodayQsos,int TotalQsos)
 {
     internal static readonly string[] Categories=["Mixed","SSB","CW","DIGI"];
+    internal static int Points(string mode)=>mode switch{
+        "CW"=>10, "SSB" or "RTTY" or "PSK"=>5, "FT2" or "FT4" or "FT8"=>2, _=>0
+    };
+    internal static bool Matches(Slot slot,int band,string category)=>
+        (band==0||slot.Band==band) && (category=="Mixed"||category==(Radio.Digital.Contains(slot.Mode)?"DIGI":slot.Mode));
     internal static Score Count(HashSet<Contact> contacts,IReadOnlySet<string> teams,DateOnly today,int band,string category)
     {
         int daily=0,total=0,dailyQsos=0,allQsos=0;
         foreach(var (date,slot) in contacts){
-            if(!teams.Contains(slot.Call) || (band!=0 && slot.Band!=band))continue;
-            if(category!="Mixed" && category!=(Radio.Digital.Contains(slot.Mode)?"DIGI":slot.Mode))continue;
-            int points=slot.Mode switch{
-                "CW"=>10, "SSB" or "RTTY" or "PSK"=>5, "FT2" or "FT4" or "FT8"=>2, _=>0
-            };
+            if(!teams.Contains(slot.Call)||!Matches(slot,band,category))continue;
+            int points=Points(slot.Mode);
             if(points==0)continue;
             total+=points;allQsos++;
             if(date==today){daily+=points;dailyQsos++;}
@@ -45,6 +47,10 @@ partial class MonitorWindow
         mode.Name="ScoreCategory";band.Name="ScoreBand";
         var filters=Row(6);
         filters.Children.Add(mode);filters.Children.Add(band);
+        var compare=ActionButton("Compare",OpenComparison);
+        compare.Padding=new(8,3);
+        ToolTip.SetTip(compare,"Compare local points with your HamAward results");
+        filters.Children.Add(compare);
         var today=Text("—",20,Sky,true);
         var total=Text("—",20,Ink,true);
         var station=Pick("Hunter callsign",["Log call"],0,115);
@@ -60,7 +66,7 @@ partial class MonitorWindow
         var single=Text("No call",15,Ink,true);
         single.MaxWidth=124;
         var title=Text("Local pts",12,Muted,true);
-        var values=Row(7);
+        var values=Row(5);
         values.Children.Add(single);
         values.Children.Add(station);
         values.Children.Add(title);
@@ -106,6 +112,8 @@ partial class MonitorWindow
             ToolTip.SetTip(single,local.Hunters.Length==0?"No station callsign detected in selected logs":choices[0]+" · detected from ADIF");
             var score=Score.Count(local.EventLog,roster.Calls,DateOnly.FromDateTime(DateTime.UtcNow),cfg.ScoreBand,cfg.ScoreCategory);
             bool partial=local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase));
+            compare.IsEnabled=!local.PickHunter;
+            title.IsVisible=partial||(!station.IsVisible&&choices[0].Length<=7&&Bounds.Width>=720);
             title.Text=partial?"Partial":"Local pts";
             today.Text=local.PickHunter?"—":score.Today.ToString("N0");
             total.Text=local.PickHunter?"—":score.Total.ToString("N0");

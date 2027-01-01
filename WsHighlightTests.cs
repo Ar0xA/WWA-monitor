@@ -39,6 +39,22 @@ static class WsHighlightTests
         if(!peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight("WSJT-X",2,"N1W")) ||
            !peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight("WS",2,"SX27W")) || peer.Available!=0)
             throw new Exception("Mixed client routing failed");
-        Console.WriteLine("Passed WS and WSJT-X UDP routing, mode switch, duplicates, replay and sender checks");
+        foreach(bool include in new[]{false,true}){
+            using var test=new WsHighlights(0,s=>Radio.Teams.Contains(s.Call)&&!worked.Contains(s),_=>{},()=>{},include);
+            foreach(var client in new[]{"WS","WSJT-X"}){
+                void Deliver(byte[] data)=>test.Process(client=="WS"?data:Jtx(data),endpoint,now);
+                Deliver(ft4);
+                Deliver(Decode("CQ SX27W",flags:"0100")); // worked
+                Deliver(Decode("N1W PA0ABC -10",flags:"0100"));
+                Deliver(Decode("CQ N1W",flags:"0101")); // playback
+                Deliver(Decode("CQ N1W",flags:"0100"));
+                Deliver(Decode("CQ SK3WWA JP82"));
+                if(include&&!peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight(client,2,"N1W")))
+                    throw new Exception("Missing low-confidence highlight");
+                if(!peer.Receive(ref ep).SequenceEqual(WsHighlights.Highlight(client,2,"SK3WWA"))||peer.Available!=0)
+                    throw new Exception("Unexpected highlight for "+client);
+            }
+        }
+        Console.WriteLine("Passed WS and WSJT-X UDP routing, low confidence, mode switch, duplicates, replay and sender checks");
     }
 }
