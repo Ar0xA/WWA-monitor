@@ -42,11 +42,12 @@ The score filters are independent of the live station list. A contact remains in
 
 1. Select the callsign, category and band in the score row. Click **Compare**.
 2. Click **Open HamAward**, search for your callsign in **QSO Search** and choose the same category and band.
-3. Copy the results from **Rank** through the last row of the station table, including the callsign and band headings. Return to the monitor and click **Paste & compare**.
+3. Review the tables side by side. The monitor starts with your local contacts. Click a band cell to check or uncheck modes until it matches the website. **My calls** narrows the list to calls in your log or review. Turn it off to add a missing station.
+4. Click **Differences** to see what you changed, grouped by band and mode. **Review table** returns to the editable view. Closing the window discards the review.
 
-The comparison groups callsigns by band and mode. **Logged locally, awaiting credit** lists contacts absent from the copied results. Activator uploads can take time. **Credited on HamAward, missing locally** lists credits absent from the enabled logs.
+The manual review counts each combination once across the event. It starts with zero differences because it assumes unchanged cells match. Repeated contacts across UTC days can make the review totals different from your event score.
 
-The table covers the event and has no individual UTC dates. If repeat contacts or an incomplete selection prevent the table from matching the score summary, the monitor withholds the difference lists. Copy fresh results to check again. The comparison runs locally and never changes your logs or worked status.
+For an automatic comparison by UTC date, use **Open ADIF…** with your January 2027 WWA hunter export from [HamAward Premium](https://hamaward.cloud/about). The monitor estimates points from the file and lists contacts found only in your logs or only in the export. Uploads can be delayed. Reopen Compare to refresh the local snapshot. Neither method changes your log files or worked status.
 
 ## Reading the display
 

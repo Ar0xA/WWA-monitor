@@ -91,7 +91,7 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$TAG" --verify-tag "${flags[@]}" --title "WWA-monitor $title" \
-            --notes "**Compare** your local score with copied HamAward QSO Search results. See callsigns awaiting credit and credits missing locally, grouped by band and mode. The comparison runs locally and never edits your logs.
+            --notes "**Compare** your local contacts side by side with HamAward or open a HamAward Premium ADIF export for an automatic comparison by UTC date. Both options run locally and leave your logs untouched.
 
           **Include low-confidence decodes (?)** in WS / WSJT-X Highlighting is optional and off by default. Recorded decodes remain excluded.
 

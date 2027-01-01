@@ -1,10 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 
 namespace Wwa;
 
@@ -12,79 +12,154 @@ partial class MonitorWindow
 {
     async void OpenComparison()
     {
+        var log=local;
+        var teams=roster.Calls;
+        var now=DateTime.UtcNow;
         int band=cfg.ScoreBand;
         string category=cfg.ScoreCategory;
-        string hunter=local.Hunter;
-        string scope=category+"  ·  "+(band==0?"All bands":band+" m");
-        var dialog=new Window{Title="WWA-monitor · Compare with HamAward",Width=660,Height=510,
-            MinHeight=400,MinWidth=550,Background=B(Bg),Topmost=Topmost,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var root=new DockPanel{Margin=new(18,16)};
+        string scope=(log.Hunter.Length==0?"Local logs":log.Hunter)+"   ·   "+category+"   ·   "+(band==0?"All bands":band+" m");
+        var dialog=new Window{Title="WWA-monitor · Compare with HamAward",Width=720,Height=620,
+            MinHeight=440,MinWidth=650,Background=B(Bg),Topmost=Topmost,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var root=new DockPanel{Margin=new(16)};
         dialog.Content=root;
         TextBlock Wrap(string message,string color){
             var t=Text(message,13,color);t.TextWrapping=TextWrapping.Wrap;return t;
         }
         var link=new HyperlinkButton{Content="Open HamAward ↗",NavigateUri=new Uri("https://hamaward.cloud/wwa/award"),
             Foreground=B(Sky),Padding=new(0)};
-        var caption=Text("January 2027   ·   "+scope,14,Muted,true);
-        var input=new TextBox{Watermark="Your callsign",Text=hunter,IsReadOnly=hunter.Length>0,Width=142,MaxLength=15};
         var head=new StackPanel{Spacing=8,Children={
             GridOf("*,Auto",Text("Compare with HamAward",20,Ink,true),link),
-            GridOf("Auto,12,*",input,new Border(),caption),
-            Wrap("Search for your callsign on HamAward. Select the same category and band, then copy from Rank through the last row of the station table.",Muted)}};
+            Text($"{scope}   ·   January 2027   ·   Snapshot {now:HH:mm} UTC",13,Muted)}};
         DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
-        var result=new StackPanel{Spacing=10,Margin=new(0,12,0,0)};
-        var footer=Text("Read-only  ·  No logs uploaded",12,Muted);
-        var paste=ActionButton("Paste & compare",async ()=>{
-            if(dialog.Clipboard==null)return;
-            try{
-                var data=await dialog.Clipboard.TryGetTextAsync();
-                if(dialog.IsVisible)Show(data??"");
-            }catch(Exception){footer.Text="Couldn’t read clipboard. Copy the results again.";}
-        });
-        paste.Background=B(Sky);paste.Foreground=B(Bg);
-        var bottom=GridOf("*,Auto,8,Auto",footer,paste,new Border(),ActionButton("Close",dialog.Close));
+        var notice=Wrap("",light?"#994000":Orange);
+        var result=new StackPanel{Spacing=6};
+        var scroll=new ScrollViewer{Content=result,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        var known=Comparison.Select(log.EventLog,teams,band,category).Select(c=>c.Slot).ToHashSet();
+        var reviewed=new HashSet<Slot>(known);
+        var bands=Radio.Bands.Where(b=>band==0||b==band).ToArray();
+        var modes=Radio.Modes.Where(m=>Score.Matches(new("",band,m),band,category)).ToArray();
+        var columns="112,"+string.Join(",",bands.Select(_=>"*"));
+        var summary=Text("",14,Ink,true);
+        var instructions=Wrap("",Muted);
+        var headings=GridOf(columns,[Text("Activator",13,Muted,true),..bands.Select(b=>Text($"{b} m",13,Muted,true))]);
+        var filter=new TextBox{Watermark="Find call",Width=118,MaxLength=16};
+        var only=new CheckBox{Content="My calls",FontSize=13};
+        var controls=Row(10);
+        Button manual=null!,import=null!;
+        var show=ActionButton("Differences",Differences);
+        controls.Children.Add(filter);controls.Children.Add(only);controls.Children.Add(show);
+        manual=ActionButton("Review table",Review);
+        import=ActionButton("Open ADIF…",Import);
+        ToolTip.SetTip(import,"Choose the WWA hunter ADIF downloaded from HamAward Premium");
+        var actions=Row(6);
+        actions.Children.Add(manual);actions.Children.Add(import);
+        head.Children.Add(GridOf("*,Auto",controls,actions));
+        head.Children.Add(instructions);
+        head.Children.Add(Box(summary,Panel,new Thickness(10,8),7));
+        head.Children.Add(notice);
+        head.Children.Add(headings);
+        head.Margin=new(0,0,0,6);
+        var bottom=GridOf("*,Auto",Text("Read-only   ·   Edits are discarded when you close this window.",12,Muted),ActionButton("Close",dialog.Close));
         bottom.Margin=new(0,10,0,0);DockPanel.SetDock(bottom,Dock.Bottom);root.Children.Add(bottom);
-        root.Children.Add(new ScrollViewer{Content=result,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        void Show(string data){
-            result.Children.Clear();
-            footer.Text="Read-only  ·  No logs uploaded";
-            try{
-                string call=input.Text?.Trim()??"";
-                if(call.Length==0)throw new InvalidDataException("Enter your hunter callsign above first.");
-                if(local.Logs==0||local.PickHunter||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException("Check your ADIF files and callsign before comparing.");
-                var now=DateTime.UtcNow;
-                var c=Comparison.Read(data,call,band,category,local,roster.Calls,DateOnly.FromDateTime(now));
-                if(!c.Verified){
-                    result.Children.Add(Wrap($"Local · {c.Local.Total} points from {c.Local.TotalQsos} QSOs. Copied summary · {c.Points} points from {c.Count} QSOs.",Ink));
-                    result.Children.Add(Wrap("The station table doesn’t match the summary. Check the selection and filters. Repeat contacts across days may appear only once in the table.",Muted));
-                    result.Children.Add(Wrap("Contact differences are hidden until the table can be verified.",Muted));
-                    return;
-                }
-                int delta=c.Points-c.Local.Total;
-                Control Metric(string name,string value)=>new StackPanel{Spacing=3,Children={Text(name,12,Muted),Text(value,16,Ink,true)}};
-                result.Children.Add(Box(GridOf("*,*,*",Metric("Local",$"{c.Local.Total} pts · {c.Local.TotalQsos} QSOs"),
-                    Metric("HamAward",$"{c.Points} pts · {c.Count} QSOs"),Metric("HamAward − local",$"{delta:+#;-#;0} pts")),
-                    Panel,new Thickness(12),7));
-                result.Children.Add(Wrap("Event-wide combinations only. The table has no UTC dates, so repeat contacts on different days cannot be matched individually.",Muted));
-                void Group(string name,Slot[] items){
-                    result.Children.Add(Text($"{name}  ·  {items.Length}",14,Ink,true));
-                    foreach(var g in items.GroupBy(s=>(s.Band,s.Mode)))
-                        result.Children.Add(GridOf("100,*",Text($"{g.Key.Band} m  {g.Key.Mode}",13,Sky,true),Wrap(string.Join("   ",g.Select(s=>s.Call)),Ink)));
-                }
-                Group("Logged locally, awaiting credit",c.LocalOnly);
-                Group("Credited on HamAward, missing locally",c.OnlineOnly);
-                if(c.LocalOnly.Length>0)result.Children.Add(Wrap("Activator uploads can be delayed. Check again before retrying.",Muted));
-                footer.Text=$"Compared at {now:HH:mm:ss} UTC";
-            }catch(InvalidDataException ex){result.Children.Add(Wrap(ex.Message,Ink));}
+        root.Children.Add(scroll);
+        void Totals(){
+            int before=known.Sum(s=>Score.Points(s.Mode)),after=reviewed.Sum(s=>Score.Points(s.Mode));
+            summary.Text=$"Local {before} pts ({known.Count})   ·   Review {after} pts ({reviewed.Count})   ·   Removed {known.Except(reviewed).Count()}   ·   Added {reviewed.Except(known).Count()}   ·   {after-before:+#;-#;0} pts";
         }
-        result.Children.Add(Box(Wrap("Choose Paste & compare to check the copied results against your enabled logs. Nothing is saved or changed.",Muted),Panel,new Thickness(12),7));
-        input.TextChanged+=(_,_)=>{if(!input.IsReadOnly){result.Children.Clear();footer.Text="Read-only  ·  No logs uploaded";}};
+        void Review(){
+            controls.IsVisible=headings.IsVisible=true;manual.IsVisible=notice.IsVisible=false;
+            instructions.Text="Starts with your local contacts. Match the HamAward table by clicking a band cell to add or remove a mode. Each combination counts once here, even across multiple days.";
+            Totals();Draw();
+        }
+        void Draw(){
+            result.Children.Clear();scroll.Offset=default;
+            foreach(string call in teams.Order(StringComparer.Ordinal).Where(c=>c.Contains(filter.Text?.Trim()??"",StringComparison.OrdinalIgnoreCase)
+                &&(only.IsChecked!=true||known.Any(s=>s.Call==c)||reviewed.Any(s=>s.Call==c)))){
+                var cells=new List<Control>{Text(call,13,Ink,true)};
+                foreach(int b in bands){
+                    var button=new Button{HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,
+                        Padding=new(3),Margin=new(2,0),CornerRadius=new(5)};
+                    void Paint(){
+                        var selected=modes.Where(m=>reviewed.Contains(new(call,b,m))).ToArray();
+                        bool changed=modes.Any(m=>reviewed.Contains(new(call,b,m))!=known.Contains(new(call,b,m)));
+                        var label=Wrap(selected.Length==0?"—":string.Join(" ",selected),changed?Bg:selected.Length>0?Sky:Muted);
+                        button.Content=label;button.Background=B(changed?Green:selected.Length>0?Line:Panel);
+                        Avalonia.Automation.AutomationProperties.SetName(button,$"{call} {b} m {label.Text}");
+                    }
+                    button.Click+=(_,_)=>{
+                        var choices=new StackPanel{Spacing=2};
+                        foreach(string mode in modes){
+                            var slot=new Slot(call,b,mode);
+                            var check=new CheckBox{Content=mode,IsChecked=reviewed.Contains(slot)};
+                            check.IsCheckedChanged+=(_,_)=>{
+                                if(check.IsChecked==true)reviewed.Add(slot);else reviewed.Remove(slot);
+                                Paint();Totals();
+                            };
+                            choices.Children.Add(check);
+                        }
+                        new Flyout{Content=choices}.ShowAt(button);
+                    };
+                    Paint();cells.Add(button);
+                }
+                result.Children.Add(GridOf(columns,cells.ToArray()));
+            }
+        }
+        void Group(string name,IEnumerable<(string Date,Slot Slot)> source){
+            var entries=source.ToArray();
+            result.Children.Add(Text($"{name}  ·  {entries.Length}",14,Ink,true));
+            foreach(var g in entries.GroupBy(s=>(s.Date,s.Slot.Band,s.Slot.Mode)))
+                result.Children.Add(GridOf("148,*",Text($"{g.Key.Date}{g.Key.Band} m  {g.Key.Mode}",13,Sky,true),
+                    Wrap(string.Join("   ",g.Select(s=>s.Slot.Call).Order()),Ink)));
+        }
+        void Details(){
+            controls.IsVisible=headings.IsVisible=notice.IsVisible=false;manual.IsVisible=true;
+            result.Children.Clear();scroll.Offset=default;
+        }
+        void Differences(){
+            Details();Totals();
+            instructions.Text="Based on your edits only. Unchanged cells are assumed to match. The review does not verify individual UTC days.";
+            Group("Local only",known.Except(reviewed).Select(s=>("",s)));
+            Group("HamAward only",reviewed.Except(known).Select(s=>("",s)));
+        }
+        async void Import(){
+            import.IsEnabled=false;
+            try{
+                var picked=await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{
+                    Title="Open January 2027 HamAward hunter export",
+                    FileTypeFilter=[new FilePickerFileType("HamAward ADIF"){Patterns=["*.adi","*.adif","*.ADI","*.ADIF"]}]});
+                if(picked.Count==0)return;
+                await using var stream=await picked[0].OpenReadAsync();
+                using var reader=new StreamReader(stream);
+                var buffer=new char[8_000_001];
+                int size=await reader.ReadBlockAsync(buffer);
+                if(size==buffer.Length)throw new InvalidDataException("Choose a January export under 8 million characters.");
+                var c=await Task.Run(()=>Comparison.FromAdif(new string(buffer,0,size),log.Hunter,band,category,log,teams,now));
+                if(!dialog.IsVisible)return;
+                Details();
+                instructions.Text="Estimated from the export by UTC day. Uploads can be delayed. Reopen Compare for a new local snapshot.";
+                summary.Text=$"Local {c.Local.Total} pts ({c.Local.TotalQsos} QSOs)   ·   Export {c.Export.Total} pts ({c.Export.TotalQsos} QSOs)   ·   {c.Export.Total-c.Local.Total:+#;-#;0} pts";
+                if(c.IdentityMissing){notice.IsVisible=true;notice.Text="Hunter identity incomplete. Confirm this export belongs to you.";}
+                Group("Logged locally, absent from export",c.LocalOnly.Select(c=>(c.Day.ToString("dd MMM")+"   ",c.Slot)));
+                Group("In export, missing locally",c.ExportOnly.Select(c=>(c.Day.ToString("dd MMM")+"   ",c.Slot)));
+            }catch(Exception e){
+                Review();notice.IsVisible=true;notice.Text=e is InvalidDataException?e.Message:"Couldn’t open this file. Select a readable HamAward ADIF export.";
+            }finally{import.IsEnabled=true;}
+        }
+        filter.TextChanged+=(_,_)=>{if(controls.IsVisible)Draw();};
+        only.IsCheckedChanged+=(_,_)=>Draw();
+        Review();
+        if(log.Errors.Count>0){notice.IsVisible=true;notice.Text="Check unavailable files in Options. Local contacts may be incomplete.";}
         if(smoke)dialog.Opened+=async (_,_)=>{
-            if(hunter.Length>0)Show(ComparisonTests.Example.Replace("AB1CD",hunter));
             await Task.Delay(350);
             using var image=new RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height));
             image.Render(dialog);image.Save("compare-preview.png");
+            if(known.Count>0&&teams.FirstOrDefault(c=>!known.Any(k=>k.Call==c)) is string extra){
+                reviewed.Remove(known.First());
+                reviewed.Add(new(extra,bands[0],modes[0]));
+                ClickNamed(dialog,"Differences");
+                if(result.Children.Count!=4)throw new Exception("Missing review differences");
+                ClickNamed(dialog,"Review table");
+            }
             dialog.Close();
         };
         await dialog.ShowDialog(this);
