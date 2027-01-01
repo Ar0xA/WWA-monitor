@@ -32,10 +32,11 @@ static class Radio
     };
     static int FromFrequency(string value) => double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var f)?Band(f):0;
     static readonly Regex Tag=new(@"<(\w+)(?::(\d+)(?::[^>]*)?)?>",RegexOptions.Compiled);
-    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null)
+    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null,bool validate=false)
     {
         string day=utc.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var result=new HashSet<Slot>();
+        bool hasContact=false;
         var fields=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         int pos=0;
         while(pos<data.Length)
@@ -47,6 +48,9 @@ static class Radio
             if(key=="EOR" || key=="EOH")
             {
                 var date=fields.GetValueOrDefault("QSO_DATE","");
+                if(key=="EOR"&&!hasContact&&!string.IsNullOrWhiteSpace(fields.GetValueOrDefault("CALL")) &&
+                   DateOnly.TryParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+                    hasContact=true;
                 var station=fields.GetValueOrDefault("STATION_CALLSIGN",fields.GetValueOrDefault("OPERATOR","")).ToUpperInvariant();
                 if(key=="EOR" && station.Length>0)stations?.Add(station);
                 if(key=="EOR" && (date==day || eventLog!=null && date.StartsWith("202701",StringComparison.Ordinal))
@@ -74,6 +78,7 @@ static class Radio
                 pos+=size;
             }
         }
+        if(validate&&!hasContact)throw new InvalidDataException("No complete contact with a callsign and date. Waiting for ADIF.");
         return result;
     }
 
@@ -183,13 +188,12 @@ class LogReader
                     if(file.IsDecode && stream.Length>524288) stream.Seek(-524288,SeekOrigin.End);
                     using var reader=new StreamReader(stream);
                     var text=reader.ReadToEnd();
-                    if(!file.IsDecode && string.IsNullOrWhiteSpace(text) && c?.EventLog.Count>0 && c.Day==now.Date)
-                        throw new InvalidDataException("Log is temporarily empty");
-                    if(!file.IsDecode && !string.IsNullOrWhiteSpace(text) && !text.Contains("<eor>",StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("No ADIF records");
+                    if(!file.IsDecode && c!=null && info.Length<c.Size &&
+                       !text.AsSpan().TrimEnd().EndsWith("<eor>",StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Log is shorter and incomplete. Waiting for the logger.");
                     var eventLog=new HashSet<LoggedContact>();
                     var identities=new HashSet<string>();
-                    if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities);
+                    if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities,validate:true);
                     c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?Radio.ParseDecodes(text,now,teams):[],
                         eventLog,identities.Order().ToArray());
                     if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");

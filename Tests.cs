@@ -9,6 +9,10 @@ static class Tests
         Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.10")==null,"skip only latest");
         Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.2")=="v0.1.0-beta.10","newer after skip");
         Check(Updates.Select(releases,"0.1.0",null)==null,"no downgrade");
+        const string rc="""[{"draft":false,"tag_name":"v1.0.0-rc.1"}]""";
+        Check(Updates.Display("v1.0.0-rc.1")=="1.0.0 RC1","release candidate label");
+        Check(Updates.Select(rc,"0.4.0-beta",null)=="v1.0.0-rc.1","beta to RC1");
+        Check(Updates.Select(rc.Replace("-rc.1",""),"1.0.0-rc.1",null)=="v1.0.0","RC1 to stable");
         Check(Updates.Select(releases.Replace("beta.10","beta"),"0.1.0-beta.2",null)==null,"same release");
         Check(Updates.Select(releases.Replace("-beta.10",""),"0.1.0-beta",null)=="v0.1.0","stable after beta");
         var now=new DateTime(2027,1,1,12,0,0,DateTimeKind.Utc);
@@ -73,6 +77,23 @@ static class Tests
             File.WriteAllText(inputs[2].Path,"<mode:3>SSB <call:6>EM0WWA <freq:6>14.250 <qso_date:8>20270101 <eor>");
             File.WriteAllText(inputs[3].Path,qso);
             var read=new LogReader();
+            var sampleFiles=new[]{inputs[3]};
+            var probe=new LogReader();
+            Check(probe.Read([],now).Logs==0,"no ADIF selected");
+            foreach(var bad in new[]{"","<EOH>","text <eor>",qso.Replace("20270101","20270132")}){
+                File.WriteAllText(inputs[3].Path,bad);
+                var invalid=probe.Read(sampleFiles,now);
+                Check(invalid.Logs==0&&invalid.Errors.Count==1,"unusable ADIF should not enable scoring");
+            }
+            File.WriteAllText(inputs[3].Path,qso.Replace("20270101","20261231"));
+            Check(probe.Read(sampleFiles,now).Logs==1&&probe.Read(sampleFiles,now).EventLog.Count==0,"valid log with zero event points");
+            File.WriteAllText(inputs[3].Path,qso+qso.Replace("20m","40m"));
+            Check(probe.Read(sampleFiles,now).Worked.Count==2,"log populated");
+            File.WriteAllText(inputs[3].Path,qso+"<call:6>EM0WWA");
+            var incomplete=probe.Read(sampleFiles,now);
+            Check(incomplete.Logs==0&&incomplete.Errors.Count==1&&incomplete.Worked.Count==2,"incomplete rewrite preserves previous calls");
+            File.WriteAllText(inputs[3].Path,qso);
+            Check(probe.Read(sampleFiles,now).Logs==1&&probe.Read(sampleFiles,now).Worked.Count==1,"recover after rewrite");
             var combined=read.Read(inputs,now);
             Check(combined.Logs==4 && combined.Worked.SetEquals([new("EM0WWA",20,"FT4"),new("EM0WWA",20,"CW"),new("EM0WWA",20,"SSB")]),"multi-logger merge");
             Score Points(Snapshot snapshot,DateTime utc,string category="Mixed",int band=0)=>

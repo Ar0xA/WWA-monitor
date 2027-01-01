@@ -103,6 +103,7 @@ partial class MonitorWindow:Window
         cfg=smoke?new Settings{Files=Radio.Discover().ToList()}:Settings.Load();
         exercise=smoke && args.Contains("--exercise");
         if(smoke){
+            if(args.Contains("--no-adif"))cfg.Files.RemoveAll(f=>!f.IsDecode);
             cfg.Light=!args.Contains("--dark");
             cfg.ByCall=args.Contains("--by-call");
             if(args.Contains("--large"))cfg.ListSize=24;
@@ -160,14 +161,22 @@ partial class MonitorWindow:Window
         var brand=Row(10);
         var bars=Row(3);
         foreach(int h in new[]{8,17,28,15,9})bars.Children.Add(new Border{Width=4,Height=h,CornerRadius=new(2),Background=B(light?"#54E0B8":Orange),VerticalAlignment=VerticalAlignment.Center});
-        brand.Children.Add(bars);brand.Children.Add(Text("WWA-monitor",21,"#FFFFFF",true));
+        var identity=new StackPanel();
+        identity.Children.Add(Text("WWA-monitor",21,"#FFFFFF",true));
+        var credit=new HyperlinkButton{
+            Content="Made by PD3AN",NavigateUri=new Uri("https://www.qrz.com/db/PD3AN"),
+            FontSize=12,Foreground=B("#B8D7E5"),Padding=new(0),MinHeight=0,
+            HorizontalAlignment=HorizontalAlignment.Left};
+        ToolTip.SetTip(credit,"Open PD3AN’s profile on QRZ");
+        identity.Children.Add(credit);
+        brand.Children.Add(bars);brand.Children.Add(identity);
         var buttons=Row();
         buttons.Children.Add(clock);
         var pin=Chip("Pin",()=>cfg.Pin,()=>{cfg.Pin=!cfg.Pin;Topmost=cfg.Pin;},46);
         ToolTip.SetTip(pin,"Keep this window above other apps");
         buttons.Children.Add(pin);
         buttons.Children.Add(ActionButton("Check settings",OpenCheck));
-        buttons.Children.Add(ActionButton("Options…",OpenOptions));
+        buttons.Children.Add(ActionButton("Options…",()=>OpenOptions()));
         refresh=ActionButton("Refresh",()=>{nextLog=DateTime.MinValue;Tick();if(!fetching)Poll();});
         buttons.Children.Add(refresh);
         refresh.IsEnabled=!fetching;
@@ -298,9 +307,12 @@ partial class MonitorWindow:Window
             }
             using var bmp=new RenderTargetBitmap(new PixelSize((int)Bounds.Width,(int)Bounds.Height));
             bmp.Render(this);bmp.Save("monitor-preview.png");
+            if(Environment.GetCommandLineArgs().Contains("--no-adif")){
+                ClickNamed(this,"Calculate score");return;
+            }
             if(Environment.GetCommandLineArgs().Contains("--update-preview")){
                 ClickNamed(this,"Skip this version");
-                if(updateBar.IsVisible||cfg.SkippedRelease!="v0.5.0-beta")throw new Exception("Skip failed");
+                if(updateBar.IsVisible||cfg.SkippedRelease!=Updates.PreviewRelease)throw new Exception("Skip failed");
             }
             if(Environment.GetCommandLineArgs().Contains("--options-preview")) OpenOptions();
             else Close();
@@ -320,18 +332,18 @@ partial class MonitorWindow:Window
         note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             local.PickHunter?"Select your callsign beside the points to filter your contacts.":
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
-            local.Logs==0?"No ADIF log loaded · select Options → Log files to hide worked stations.":"";
+            "";
         note.IsVisible=note.Text.Length>0;
         var slots=online.Union(local.Heard.Keys).Where(cfg.Matches).Where(s=>!cfg.HeardOnly||local.Heard.ContainsKey(s)).ToList();
         bool Done(Slot s)=>cfg.Done(s,local.Worked);
         int hidden=slots.Count(Done);
         int needed=slots.Count-hidden;
         int stations=slots.Where(s=>!Done(s)).Select(s=>s.Call).Distinct().Count();
-        count.Text=local.PickHunter?"Select your callsign":local.Logs==0||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))
+        count.Text=local.PickHunter?"Select your callsign":local.Logs==0?$"{slots.Count} active  ·  Worked status unknown":local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))
             ? $"{needed} possible  ·  Check log files"
             : $"{needed} unworked today  ·  {stations} {(stations==1?"station":"stations")}";
         summary.Text=$"{hidden} worked today  ·  "+(cfg.AllBandsDay?"Once per callsign":"Per band and mode");
-        ToolTip.SetTip(count,summary.Text);
+        ToolTip.SetTip(count,local.Logs==0?"Add an ADIF log to identify worked stations.":summary.Text);
         legend.Text=$"●  {slots.Count(s=>local.Heard.ContainsKey(s)&&(cfg.ShowWorked||!Done(s)))} heard locally";
         var visible=slots.Where(s=>cfg.ShowWorked||!Done(s));
         var list=visible.OrderBy(s=>s.Band).ThenBy(s=>Array.IndexOf(Radio.Modes,s.Mode)).ThenBy(s=>s.Call).ToList();
@@ -437,7 +449,7 @@ partial class MonitorWindow:Window
         if(!button.IsEnabled)throw new Exception("Test control disabled: "+name);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
-    async void OpenOptions()
+    async void OpenOptions(bool logFiles=false)
     {
         var files=cfg.Files.ToList();
         var dialog=new Window{Title="WWA-monitor · Options",Width=676,Height=526,MinHeight=425,MinWidth=590,
@@ -527,6 +539,7 @@ partial class MonitorWindow:Window
             new(){Header="Log files",FontSize=16,Content=layout},
             new(){Header="Activators",FontSize=16,Content=new ScrollViewer{Content=activators,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}},
             new(){Header="WS / WSJT-X Highlighting",FontSize=16,Content=new ScrollViewer{Content=ws,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}}}};
+        if(logFiles)tabs.SelectedIndex=1;
         var top=new StackPanel{Spacing=6,Margin=new(0,0,0,12)};
         var info=Text("Add multiple ADIF logs from any logger. Matching contacts count once. Optional ALL.TXT files add local decodes. Removing a file here keeps it on disk.",13,Muted);
         info.TextWrapping=TextWrapping.Wrap;top.Children.Add(info);
@@ -595,6 +608,7 @@ partial class MonitorWindow:Window
         layout.Children.Add(new ScrollViewer{Content=items,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         Draw();
         if(smoke) dialog.Opened+=async (_,_)=>{
+            if(logFiles && tabs.SelectedIndex!=1)throw new Exception("Calculate score did not open Log files");
             if(exercise){
                 await Task.Delay(300);
                 ClickNamed(dialog,"FT only");

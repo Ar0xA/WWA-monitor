@@ -11,7 +11,10 @@ static class Updates
 {
     internal static readonly string Version=typeof(Program).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
-    internal static string Display(string v)=>Regex.Replace(v.TrimStart('v'),@"^(\d+\.\d+)\.0(?=-|$)","$1").Replace('-',' ').Replace("beta.","beta ");
+    internal static string Display(string v)=>v.Contains("-rc.")
+        ?v.TrimStart('v').Replace("-rc."," RC")
+        :Regex.Replace(v.TrimStart('v'),@"^(\d+\.\d+)\.0(?=-|$)","$1").Replace('-',' ').Replace("beta.","beta ");
+    internal const string PreviewRelease="v1.0.0-rc.2";
     // Accept only our numeric tags and alpha, beta or rc prereleases.
     static (System.Version Number,int Stage,int Revision)? Parse(string tag)
     {
@@ -51,7 +54,7 @@ partial class MonitorWindow
     async void CheckUpdates()
     {
         try{
-            available=smoke?(Environment.GetCommandLineArgs().Contains("--update-preview")?"v0.5.0-beta":null)
+            available=smoke?(Environment.GetCommandLineArgs().Contains("--update-preview")?Updates.PreviewRelease:null)
                 :await Updates.Fetch(cfg.SkippedRelease);
         }catch(Exception){return;} // Offline operation must remain silent.
         if(!closed)ShowUpdate();

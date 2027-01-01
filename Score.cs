@@ -69,6 +69,14 @@ partial class MonitorWindow
         var totalLabel=Text("Total",13,Ink);totalLabel.Margin=new(5,0,0,0);
         values.Children.Add(totalLabel);values.Children.Add(total);
         var bar=Box(GridOf("*,Auto",values,filters),Panel,new Thickness(12,6,9,6),7);
+        var calculate=ActionButton("Calculate score",()=>OpenOptions(true));
+        calculate.Background=B(light?"#25587D":Sky);
+        calculate.Foreground=B(Bg);
+        var hint=Text("",13,Muted);
+        hint.Margin=new(12,0,0,0);
+        var setup=Box(GridOf("Auto,*",calculate,hint),Panel,new Thickness(9,5),7);
+        var container=new Grid{Children={bar,setup}};
+        bar.IsVisible=setup.IsVisible=false;
         void Change(object? sender,SelectionChangedEventArgs e){
             if(mode.SelectedIndex<0||band.SelectedIndex<0)return;
             cfg.ScoreBand=bands[band.SelectedIndex];cfg.ScoreCategory=Score.Categories[mode.SelectedIndex];
@@ -76,6 +84,13 @@ partial class MonitorWindow
         }
         mode.SelectionChanged+=Change;band.SelectionChanged+=Change;
         paint.Add(()=>{
+            bool configured=cfg.Files.Any(f=>f.Enabled&&!f.IsDecode);
+            bar.IsVisible=local.Logs>0;
+            setup.IsVisible=!bar.IsVisible && (!configured||local.Errors.Count>0);
+            if(!bar.IsVisible){
+                hint.Text=configured?"Check your ADIF log to restore scoring.":"Add an ADIF log to see your points.";
+                return;
+            }
             string[] choices=local.Hunters.Length==0?["No call"]:local.Hunters;
             var selected=local.Hunters.Length==0?0:Array.IndexOf(choices,local.Hunter);
             if(station.ItemsSource is not string[] items||!items.SequenceEqual(choices)||station.SelectedIndex!=selected){
@@ -92,11 +107,11 @@ partial class MonitorWindow
             var score=Score.Count(local.EventLog,roster.Calls,DateOnly.FromDateTime(DateTime.UtcNow),cfg.ScoreBand,cfg.ScoreCategory);
             bool partial=local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase));
             title.Text=partial?"Partial":"Local pts";
-            today.Text=local.Logs==0||local.PickHunter?"—":score.Today.ToString("N0");
-            total.Text=local.Logs==0||local.PickHunter?"—":score.Total.ToString("N0");
-            ToolTip.SetTip(values,local.Logs==0?"Select an ADIF log to calculate points":
+            today.Text=local.PickHunter?"—":score.Today.ToString("N0");
+            total.Text=local.PickHunter?"—":score.Total.ToString("N0");
+            ToolTip.SetTip(values,local.PickHunter?"Choose a callsign to calculate points":
                 $"{score.TodayQsos} QSOs today (UTC) · {score.TotalQsos} QSOs in January 2027\nEstimated from selected logs. HamAward determines official credit.");
         });
-        return bar;
+        return container;
     }
 }
