@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rebuild_tag:
+        description: 'Replace downloads for an existing release from its tag (leave blank for build only)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -22,19 +27,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.rebuild_tag && format('refs/tags/{0}', inputs.rebuild_tag) || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
       - name: Publish self-contained executable
         shell: bash
         env:
           RID: ${{ matrix.rid }}
+          REBUILD_TAG: ${{ inputs.rebuild_tag }}
         run: |
           version=$(dotnet msbuild -nologo -getProperty:Version)
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "v$version" = "$GITHUB_REF_NAME"; fi
+          if [[ -n "$REBUILD_TAG" ]]; then test "v$version" = "$REBUILD_TAG"; fi
           dotnet publish -c Release -r "$RID" --self-contained true -o package
           cp README.md icon.png screenshot.png options.png comparison.png ws-highlight.png package/
       - name: Test Windows build
@@ -57,20 +65,22 @@ jobs:
       - name: Package Windows
         if: runner.os == 'Windows'
         run: Compress-Archive -Path package/* -DestinationPath WWA-monitor-${{ matrix.rid }}.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.rid }}
           path: WWA-monitor-${{ matrix.rid }}.*
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag' && github.event_name == 'push'
+    if: >-
+      (github.ref_type == 'tag' && github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rebuild_tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           merge-multiple: true
           path: dist
@@ -78,10 +88,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.rebuild_tag || github.ref_name }}
+          REBUILD: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           cd dist
-          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          archives=(WWA-monitor-win-{arm64,x64}.zip WWA-monitor-linux-{arm64,x64}.tar.gz)
+          for file in "${archives[@]}"; do test -s "$file"; done
+          sha256sum "${archives[@]}" > SHA256SUMS.txt
+          if [[ "$REBUILD" == true ]]; then
+            [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+([-][a-zA-Z0-9.-]+)?$ ]]
+            test "$(gh release view "$TAG" --json tagName --jq .tagName)" = "$TAG"
+            gh release upload "$TAG" "${archives[@]}" SHA256SUMS.txt --clobber
+            exit 0
+          fi
           flags=()
           title="${TAG#v}"
           if [[ "$TAG" == v1.0.0-rc.3 ]]; then
