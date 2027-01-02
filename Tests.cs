@@ -5,6 +5,35 @@ static class Tests
     {
         void Check(bool ok,string name){if(!ok)throw new Exception(name);}
         ComparisonTests.Run();
+        var time=new DateTime(2027,1,1,12,0,0,DateTimeKind.Utc);
+        var target=new Slot("EM0WWA",20,"FT8");
+        var tentative=Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ DX EM0WWA JO90 ?",time)[target];
+        Check(tentative.IsCq&&tentative.LowConfidence&&tentative.Age(time)=="15s ago","CQ and tentative status");
+        var signal=tentative with {LowConfidence=false,Message="PA0ABC EM0WWA 73"};
+        Check(!signal.IsCq,"direct reply is not CQ");
+        var snapshot=new Snapshot([],[],1,1,[]);
+        var prefs=new Settings{SoundAlerts=true};
+        var alerts=new HunterAlerts();
+        Check(!alerts.Scan(snapshot,prefs,time),"silent start");
+        snapshot.Heard[target]=tentative;
+        Check(!alerts.Scan(snapshot,prefs,time),"no tentative sound");
+        snapshot.Heard[target]=signal;
+        Check(alerts.Scan(snapshot,prefs,time),"new confident signal");
+        Check(!alerts.Scan(snapshot,prefs,time.AddSeconds(4)),"no repeated sound");
+        for(int i=1;i<=29;i++)Check(!alerts.Scan(snapshot,prefs,time.AddSeconds(10*i)),"no stale alert");
+        snapshot.Heard[target]=signal with {Utc=time.AddMinutes(5)};
+        Check(alerts.Scan(snapshot,prefs,time.AddMinutes(5)),"return after silence");
+        var secondSlot=new Slot("SX27W",20,"FT8");
+        snapshot.Heard[secondSlot]=signal with {Utc=time.AddSeconds(315)};
+        snapshot.Worked.Add(secondSlot);
+        Check(!alerts.Scan(snapshot,prefs,time.AddSeconds(315)),"no worked alert");
+        var missing=new HashSet<string>();
+        var stations=new HashSet<string>();
+        Radio.ParseLog("<CALL:6>EM0WWA<BAND:3>20m<QSO_DATE:8>20270101<STATION_CALLSIGN:0><OPERATOR:5>PD3AN<EOR>",time,null,stations,true,missing);
+        Check(stations.SetEquals(["PD3AN"])&&missing.Contains("EM0WWA"),"missing mode and blank station");
+        var placed=new Placement(-5000,3500,2000,1100,true).Fit(new Avalonia.PixelRect(0,0,1920,1080),1.5);
+        Check(placed==new Placement(0,0,1280,720,true),"restore visible on smaller display");
+        Console.WriteLine("Passed RC3 decode, sound, ADIF and placement checks");
         const string releases="""[{"draft":true,"tag_name":"v9.0.0"},{"draft":false,"tag_name":"v0.1.0-beta.2"},{"draft":false,"tag_name":"v0.1.0-beta.10"},{"draft":false,"tag_name":"v0.1.0-beta.11/other"}]""";
         Check(Updates.Select(releases,"0.1.0-beta",null)=="v0.1.0-beta.10","ordered beta updates");
         Check(Updates.Select(releases,"0.1.0-beta","v0.1.0-beta.10")==null,"skip only latest");

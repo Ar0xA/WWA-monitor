@@ -5,7 +5,14 @@ using System.Text.RegularExpressions;
 namespace Wwa;
 
 record struct Slot(string Call, int Band, string Mode);
-record Heard(DateTime Utc, string Dial, int Signal);
+record Heard(DateTime Utc, string Dial, int Signal, string Message="", bool LowConfidence=false)
+{
+    public bool IsCq=>Message.StartsWith("CQ ",StringComparison.OrdinalIgnoreCase);
+    public string Age(DateTime now){
+        int seconds=Math.Max(0,(int)(now-Utc).TotalSeconds);
+        return seconds<60?$"{seconds}s ago":$"{seconds/60}m {seconds%60:00}s ago";
+    }
+}
 record SourceFile(string Path, bool Enabled = true)
 {
     public bool IsDecode => System.IO.Path.GetFileName(Path).Equals("ALL.TXT", StringComparison.OrdinalIgnoreCase);
@@ -32,7 +39,7 @@ static class Radio
     };
     static int FromFrequency(string value) => double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var f)?Band(f):0;
     static readonly Regex Tag=new(@"<(\w+)(?::(\d+)(?::[^>]*)?)?>",RegexOptions.Compiled);
-    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null,bool validate=false)
+    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null,bool validate=false,HashSet<string>? incomplete=null)
     {
         string day=utc.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var result=new HashSet<Slot>();
@@ -51,7 +58,9 @@ static class Radio
                 if(key=="EOR"&&!hasContact&&!string.IsNullOrWhiteSpace(fields.GetValueOrDefault("CALL")) &&
                    DateOnly.TryParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
                     hasContact=true;
-                var station=fields.GetValueOrDefault("STATION_CALLSIGN",fields.GetValueOrDefault("OPERATOR","")).ToUpperInvariant();
+                var station=fields.GetValueOrDefault("STATION_CALLSIGN","");
+                if(station.Length==0)station=fields.GetValueOrDefault("OPERATOR","");
+                station=station.ToUpperInvariant();
                 if(key=="EOR" && station.Length>0)stations?.Add(station);
                 if(key=="EOR" && (date==day || eventLog!=null && date.StartsWith("202701",StringComparison.Ordinal))
                     && fields.TryGetValue("CALL",out var call))
@@ -60,6 +69,10 @@ static class Radio
                     if(!Modes.Contains(mode))mode=Mode(fields.GetValueOrDefault("MODE",""));
                     int.TryParse(fields.GetValueOrDefault("BAND","").TrimEnd('m','M'),out var band);
                     if(band==0) band=FromFrequency(fields.GetValueOrDefault("FREQ",""));
+                    if((mode.Length==0 || band==0) && (band==0 || Bands.Contains(band)) &&
+                       (mode.Length==0 || Modes.Contains(mode)) && date.StartsWith("202701",StringComparison.Ordinal) &&
+                       DateOnly.TryParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var recorded)
+                       && recorded<=DateOnly.FromDateTime(utc))incomplete?.Add(call.ToUpperInvariant());
                     if(Modes.Contains(mode) && Bands.Contains(band)){
                         var slot=new Slot(call.ToUpperInvariant(),band,mode);
                         if(date==day)result.Add(slot);
@@ -127,10 +140,11 @@ static class Radio
             var band=FromFrequency(freq);
             var mode=Mode(m.Groups[3].Value);
             if(band==0 || !Modes.Contains(mode) || !int.TryParse(m.Groups[4].Value,out int db)) continue;
-            var call=Sender(m.Groups[5].Value);
+            var message=m.Groups[5].Value.Trim();
+            var call=Sender(message);
             if(!(teams??Teams).Contains(call)) continue;
             var slot=new Slot(call,band,mode);
-            if(!heard.TryGetValue(slot,out var old) || old.Utc<stamp) heard[slot]=new(stamp,freq,db);
+            if(!heard.TryGetValue(slot,out var old) || old.Utc<stamp) heard[slot]=new(stamp,freq,db,message,message.Contains('?'));
         }
         return heard;
     }
@@ -147,6 +161,7 @@ static class Radio
 record struct LoggedContact(string Station,Contact Qso);
 record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, int Decoders, List<string> Errors)
 {
+    public string[] IncompleteCalls {get;init;}=[];
     public HashSet<Contact> EventLog {get;init;}=[];
     public Dictionary<string,string[]> Stations {get;init;}=new();
     public string[] Hunters {get;init;}=[];
@@ -155,7 +170,7 @@ record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, in
 }
 class LogReader
 {
-    record Cached(long Size, DateTime Modified, DateTime Day, Dictionary<Slot,Heard> Heard,HashSet<LoggedContact> EventLog,string[] Stations);
+    record Cached(long Size, DateTime Modified, DateTime Day, Dictionary<Slot,Heard> Heard,HashSet<LoggedContact> EventLog,string[] Stations,HashSet<string> Incomplete);
     readonly Dictionary<string,Cached> cache=new();
     readonly Dictionary<string,DateTime> unavailableSince=new();
     IReadOnlySet<string>? lastRoster;
@@ -169,6 +184,7 @@ class LogReader
         var records=new HashSet<LoggedContact>();
         var stations=new Dictionary<string,string[]>();
         var heard=new Dictionary<Slot,Heard>();
+        var incomplete=new HashSet<string>();
         int logs=0,decoders=0;
         var errors=new List<string>();
         var enabled=files.Where(f=>f.Enabled).ToArray();
@@ -193,16 +209,17 @@ class LogReader
                         throw new InvalidDataException("Log is shorter and incomplete. Waiting for the logger.");
                     var eventLog=new HashSet<LoggedContact>();
                     var identities=new HashSet<string>();
-                    if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities,validate:true);
+                    var missing=new HashSet<string>();
+                    if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities,validate:true,incomplete:missing);
                     c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?Radio.ParseDecodes(text,now,teams):[],
-                        eventLog,identities.Order().ToArray());
+                        eventLog,identities.Order().ToArray(),missing);
                     if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");
                     cache[file.Path]=c;
                 }
                 unavailableSince.Remove(file.Path);
                 if(file.IsDecode) decoders++; else logs++;
                 if(!file.IsDecode)stations[file.Path]=c.Stations;
-                records.UnionWith(c.EventLog);
+                records.UnionWith(c.EventLog);incomplete.UnionWith(c.Incomplete);
                 foreach(var (slot,h) in c.Heard)
                     if(now-h.Utc<TimeSpan.FromMinutes(3) && (!heard.TryGetValue(slot,out var other) || other.Utc<h.Utc)) heard[slot]=h;
             }
@@ -226,6 +243,6 @@ class LogReader
             if(qso.Day==DateOnly.FromDateTime(now))worked.Add(qso.Slot);
             if(qso.Day is {Year:2027,Month:1})contacts.Add(qso);
         }
-        return new(worked,heard,logs,decoders,errors){EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
+        return new(worked,heard,logs,decoders,errors){IncompleteCalls=incomplete.Where((teams??Radio.Teams).Contains).Order().ToArray(),EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
     }
 }

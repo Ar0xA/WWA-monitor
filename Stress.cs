@@ -65,6 +65,20 @@ static class Stress
                 if(cfg.Matches(new("N1W",20,"FT4")) || !cfg.Matches(new("N1W",10,"SSB")))consistent=false;
             }
             Expect(consistent,"2,000 filter subset changes");
+            using(var log=new StreamWriter(path,false)){
+                for(int i=0;i<100_000;i++)log.Write(Record(i%1000));
+            }
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var large=reader.Read(files,now);
+            long loadMs=watch.ElapsedMilliseconds;
+            watch.Restart();
+            for(int i=0;i<25;i++)large=reader.Read(files,now);
+            var cachedMs=watch.ElapsedMilliseconds;
+            File.AppendAllText(path,Record(1001));
+            watch.Restart();
+            var appended=reader.Read(files,now);
+            Expect(large.Worked.Count==1000 && appended.Worked.Count==1001 && appended.Errors.Count==0,
+                $"100,000 records in {loadMs} ms, 25 cached reads in {cachedMs} ms, append in {watch.ElapsedMilliseconds} ms");
             if(failures!=0)throw new Exception($"{failures} checks failed");
         }finally{
             foreach(var file in folder.GetFiles())file.Delete();

@@ -111,7 +111,7 @@ partial class MonitorWindow
             single.Text=choices[0];
             ToolTip.SetTip(single,local.Hunters.Length==0?"No station callsign detected in selected logs":choices[0]+" · detected from ADIF");
             var score=Score.Count(local.EventLog,roster.Calls,DateOnly.FromDateTime(DateTime.UtcNow),cfg.ScoreBand,cfg.ScoreCategory);
-            bool partial=local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase));
+            bool partial=local.IncompleteCalls.Length>0||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase));
             compare.IsEnabled=!local.PickHunter;
             title.IsVisible=partial||(!station.IsVisible&&choices[0].Length<=7&&Bounds.Width>=720);
             title.Text=partial?"Partial":"Local pts";

@@ -60,6 +60,9 @@ class Settings
     public string? SkippedRelease {get;set;}
     public bool Light {get;set;}=true;
     public bool HighlightWs {get;set;}
+    public Placement? Window {get;set;}
+    public bool SoundAlerts {get;set;}
+    public string? DismissedRules {get;set;}
     public bool IncludeLowConfidence {get;set;}
     public int WsPort {get;set;}=2237;
     public RosterInterval ActivatorChecks {get;set;}=RosterInterval.Hourly;

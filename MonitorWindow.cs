@@ -115,9 +115,10 @@ partial class MonitorWindow:Window
         Title="WWA-monitor "+Updates.Display(Updates.Version);Width=728;Height=724;MinWidth=680;MinHeight=450;
         Topmost=cfg.Pin&&!smoke;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        RestoreWindow();
         BuildView();
         timer.Tick+=(_,_)=>Tick();
-        Opened+=(_,_)=>{timer.Start();Tick();CheckUpdates();StartHighlights();};
+        Opened+=(_,_)=>{timer.Start();Tick();CheckUpdates();StartHighlights();ShowRules();};
         Closed+=(_,_)=>{closed=true;timer.Stop();highlights?.Dispose();};
     }
     WsHighlights? highlights;
@@ -203,7 +204,7 @@ partial class MonitorWindow:Window
         switches.Children.Add(Chip("Show worked",()=>cfg.ShowWorked,()=>cfg.ShowWorked=!cfg.ShowWorked,112));
         legend=Text("",13,Green,true);
         legend.HorizontalAlignment=HorizontalAlignment.Right;
-        ToolTip.SetTip(legend,"Matching combinations heard locally in the last 3 minutes");
+        ToolTip.SetTip(legend,"Heard in the last 3 minutes · CQ = last message was CQ · ? = tentative decode");
         var views=Row(5);
         views.Children.Add(Chip("By band",()=>!cfg.ByCall,()=>cfg.ByCall=false,80));
         views.Children.Add(Chip("By call",()=>cfg.ByCall,()=>cfg.ByCall=true,74));
@@ -229,10 +230,13 @@ partial class MonitorWindow:Window
     }
     void ResizeList(int size){cfg.ListSize=Math.Clamp(size,11,24);Update();}
     void Update(){if(!smoke)saveFailed=!cfg.Save();RenderList();}
+    readonly List<Action<DateTime>> ages=[];
     void Tick()
     {
         var now=DateTime.UtcNow;
         if(!smoke && now>=nextRosterCheck)RefreshRoster();
+        RememberWindow();
+        foreach(var age in ages)age(now);
         clock.Text=now.ToString("HH:mm:ss 'UTC'");
         if((now>=nextLog || logDay!=now.Date) && !scanning) Scan();
         if(now>=nextFetch && !fetching) Poll();
@@ -274,6 +278,7 @@ partial class MonitorWindow:Window
                 var result=await Task.Run(()=>reader.Read(paths,started,calls,hunter));
                 if(version!=fileVersion || started.Date!=DateTime.UtcNow.Date)continue;
                 local=result;logDay=started.Date;lastRead=started;
+                if(!closed&&!smoke&&alerts.Scan(local,cfg,DateTime.UtcNow))_ = HunterAlerts.Play();
                 break;
             }
         }
@@ -337,9 +342,11 @@ partial class MonitorWindow:Window
         ToolTip.SetTip(status,rosterInfo+(nextRosterCheck==DateTime.MaxValue?"":$" · Next check {nextRosterCheck:HH:mm} UTC"));
         note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             local.PickHunter?"Select your callsign beside the points to filter your contacts.":
+            local.IncompleteCalls.Length>0?"Missing mode or band in ADIF · check "+string.Join(", ",local.IncompleteCalls.Take(4))+(local.IncompleteCalls.Length>4?"…":""):
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             "";
         note.IsVisible=note.Text.Length>0;
+        ToolTip.SetTip(note,local.IncompleteCalls.Length>0?"Incomplete activator records · "+string.Join(", ",local.IncompleteCalls):note.Text);
         var slots=online.Union(local.Heard.Keys).Where(cfg.Matches).Where(s=>!cfg.HeardOnly||local.Heard.ContainsKey(s)).ToList();
         bool Done(Slot s)=>cfg.Done(s,local.Worked);
         int hidden=slots.Count(Done);
@@ -359,7 +366,7 @@ partial class MonitorWindow:Window
         lastDisplay=key;
         var generation=++renderNumber;
         var offset=scroll.Offset;
-        rows.Children.Clear();
+        rows.Children.Clear();ages.Clear();
         if(list.Count==0){
             string msg=cfg.Bands.Count==0||cfg.Modes.Count==0?"Select a band and a mode":
                 fetching&&fetched==DateTime.MinValue?"Checking HamAward…":hidden>0?"All current matches worked today":
@@ -391,12 +398,21 @@ partial class MonitorWindow:Window
                 var h=local.Heard.GetValueOrDefault(slot);
                 var done=Done(slot);
                 string name=cfg.ByCall?$"{slot.Band} m  {slot.Mode}":slot.Call;
-                var text=Text((done?"✓ ":h!=null?"● ":"")+name,size,done?Muted:h!=null?Green:Ink,!done);
-                var chip=Box(text,h!=null&&!done?(light?"#D7F3E9":"#153A33"):"Transparent",new Thickness(6,3),4);
+                bool tentative=h?.LowConfidence==true;
+                var text=Text((done?"✓ ":tentative?"? ":h!=null?"● ":"")+name+(h?.IsCq==true&&!done?"  CQ":""),
+                    size,done?Muted:tentative?(light?"#8A4200":Orange):h!=null?Green:Ink,!done);
+                var chip=Box(text,tentative&&!done?(light?"#FFF0D6":"#422D18"):h!=null&&!done?(light?"#D7F3E9":"#153A33"):"Transparent",new Thickness(6,3),4);
                 chip.MinWidth=cfg.ByCall?size*8.6:size*6.9;
                 chip.Margin=new Thickness(0,1,3,1);
-                string tip=h==null?"Reported on HamAward":$"{h.Dial} MHz  ·  {h.Signal:+0;-0;0} dB  ·  {h.Utc:HH:mm:ss} UTC";
-                ToolTip.SetTip(chip,$"{slot.Call}  ·  {slot.Band} m {slot.Mode}\n{tip}\n"+(done?"Worked today":"Click to copy "+slot.Call));
+                var tooltip=new TextBlock{MaxWidth=390,TextWrapping=TextWrapping.Wrap};
+                void DescribeSignal(DateTime time){
+                    string tip=h==null?"Reported on HamAward":
+                        $"{(tentative?"Tentative · ":"")}{h.Age(time)} · {h.Utc:HH:mm:ss} UTC\n{h.Message}\n{h.Dial} MHz  ·  {h.Signal:+0;-0;0} dB";
+                    tooltip.Text=$"{slot.Call}  ·  {slot.Band} m {slot.Mode}\n{tip}\n"+(done?"Worked today":"Click to copy "+slot.Call);
+                }
+                DescribeSignal(now);
+                if(h!=null)ages.Add(time=>{if(chip.IsPointerOver)DescribeSignal(time);});
+                ToolTip.SetTip(chip,tooltip);
                 EnableCopy(chip,slot.Call);
                 flow.Children.Add(chip);
             }
@@ -502,6 +518,15 @@ partial class MonitorWindow:Window
         content.Children.Add(new StackPanel{Children={once,daily}});content.Children.Add(theme);
         var interval=new ComboBox{ItemsSource=new[]{"At startup and every hour","At startup and midnight UTC","At startup only"},
             SelectedIndex=Enum.IsDefined(cfg.ActivatorChecks)?(int)cfg.ActivatorChecks:0,MinWidth=285};
+        var sound=new CheckBox{Content="Sound for newly heard unworked activators",IsChecked=cfg.SoundAlerts};
+        var testSound=ActionButton("Test sound",()=>{});
+        testSound.Click+=async (_,_)=>{
+            testSound.IsEnabled=false;
+            testSound.Content=await HunterAlerts.Play()?"Test sound":"Unavailable";
+            testSound.IsEnabled=true;
+        };
+        content.Children.Add(GridOf("*,Auto",sound,testSound));
+        content.Children.Add(Explain("Uses selected bands and modes. No alerts for tentative decodes. Repeat alerts require five minutes of silence on that band and mode."));
         var description=Text("Only the activator list follows this schedule. Live activity still refreshes every minute. If HamAward is unavailable, the last verified list stays in use.",13,Muted);
         description.TextWrapping=TextWrapping.Wrap;
         var names=Text("",14);
@@ -537,7 +562,7 @@ partial class MonitorWindow:Window
         var ws=new StackPanel{Spacing=12,Margin=new(0,14,10,0),Children={
             highlight,
             Explain("Black on yellow marks a new decode from an activator you can still work today on the current band and mode. This uses all enabled ADIF logs, independently of the monitor’s display filters."),
-            uncertain,Explain("Messages marked ? may contain decoding errors. Recorded audio is always excluded."),
+            uncertain,Explain("This option affects UDP highlights. Tentative decodes in the monitor always have an amber ? and never trigger sound."),
             Text("Local UDP listening port",14,Ink,true),ports,
             Explain("For a direct connection use the WS or WSJT-X output port. With GridTracker use its Forward UDP Messages port. You can also enter a custom port. Use 127.0.0.1 and enable UDP requests in WS or WSJT-X."),
             Explain("Only callsign colors are sent. Display filters and other highlights can hide or replace them. Earlier lines keep their colors."),
@@ -597,6 +622,7 @@ partial class MonitorWindow:Window
         var save=ActionButton("Save",()=>{
             cfg.SetVisible(bands,modes);cfg.Light=theme.IsChecked==true;
             cfg.ActivatorChecks=(RosterInterval)interval.SelectedIndex;
+            cfg.SoundAlerts=sound.IsChecked==true;
             cfg.HighlightWs=highlight.IsChecked==true;
             cfg.IncludeLowConfidence=uncertain.IsChecked==true;
             cfg.WsPort=(int)(port.Value??2237);

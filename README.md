@@ -4,11 +4,11 @@ Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you ca
 
 **[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases/latest)** · [Quick start](#quick-start) · [Compare with HamAward](#compare-with-hamaward) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting)
 
-![WWA-monitor 1.0.0 RC2 showing two locally heard activators on 40 m FT4 and the Compare button beside the score filters](screenshot.png)
+![WWA-monitor RC3 showing six locally heard activators on 20 m FT8 and a CQ from IR0AWW](screenshot.png)
 
-**Where to tune first?** The green dots show that this receiver heard **9A0WWA** and **SX27W** on **40 m FT4**. Click **Heard only** to focus on those two stations.
+**Where should I tune?** In this example, start on **20 m FT8**. Your receiver heard six activators there. **IR0AWW** was calling CQ in its latest decode. Hover to check when you heard it, or click **Heard only** to hide stations reported only online.
 
-**New in [1.0.0 RC2](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.2)** · Compare contacts with HamAward and optionally highlight low-confidence decodes marked `?` in WS and WSJT-X.
+**[What’s new in 1.0.0 RC3](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.3)** · CQ labels, tentative decode markers, optional sound alerts, clearer log warnings and saved window position.
 
 Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
 
@@ -24,6 +24,16 @@ Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Report a problem](https://gith
 | `.adi` or `.adif` | Which contacts you've logged. Multiple logs are combined and duplicates count once. |
 | `ALL.TXT` | Which activators your receiver decoded in the last three minutes. Optional for the main list. |
 
+## Sound alerts
+
+In **Options → Bands & modes**, enable **Sound for newly heard unworked activators** and click **Save**. Use **Test sound** to check playback.
+
+![RC3 band and mode settings with the optional sound alert and Test sound button](options.png)
+
+Alerts are off by default. They require a working ADIF log and local decodes. They follow your selected bands and modes and stay silent for tentative signals. You won't get a burst of alerts at startup. A repeat alert requires five minutes of silence for the same call, band and mode. Signals arriving within ten seconds share one alert.
+
+Windows uses a system sound. Linux uses canberra-gtk-play or a freedesktop message sound through paplay or pw-play.
+
 ## Your points
 
 You can browse activity without a log. To enable scoring and worked status, click **Calculate score**, select one or more ADIF files in **Log files**, then click **Save**.
@@ -32,11 +42,11 @@ You can browse activity without a log. To enable scoring and worked status, clic
 | --- | --- |
 | **Worked status unknown** | No usable ADIF is available. An empty file needs at least one complete contact with a callsign and date. UDP highlighting waits for log data. |
 | **0 points** | A log loaded successfully, but no contacts qualify for the selected callsign, band, mode and period. |
-| **Partial** | Some logs are unavailable. Check **Options → Log files**. During an incomplete rewrite, the monitor can retain the previous contacts for up to 30 seconds. |
+| **Partial** | A log is unavailable or an activator record lacks a usable band or mode. Check the indicated calls in your logger. Check **Options → Log files**. During an incomplete rewrite, the monitor can retain the previous contacts for up to 30 seconds. |
 
 The score row shows your callsign, **Today** (UTC) and **Total** (January 2027). Choose **Mixed**, **SSB**, **CW** or **DIGI** and a band to filter both numbers. Choose **Mixed** and **All bands** to return to the overall score. Hover over the numbers for QSO counts. These local estimates do not determine official credit or eligibility for a ranking.
 
-The monitor reads your ADIF station callsign, falling back to the operator field. If it finds several event callsigns, choose one in the score row. This selection also applies to worked status and UDP highlighting. Contacts without either tag are included for a single identity and excluded when several are detected. Check the callsigns beside the files in **Options → Log files**.
+The monitor reads your ADIF station callsign, falling back to the operator field if the station callsign is missing or blank. If it finds several event callsigns, choose one in the score row. This selection also applies to worked status and UDP highlighting. Contacts without either tag are included for a single identity and excluded when several are detected. Check the callsigns beside the files in **Options → Log files**.
 
 The score filters are independent of the live station list. A contact remains in your score after the activator goes off air. Missing logs can give partial totals.
 
@@ -51,7 +61,7 @@ The score filters are independent of the live station list. A contact remains in
 
 #### Manual review
 
-![RC2 review table with callsigns down the left and a column for each band](comparison.png)
+![RC3 review table with callsigns down the left and a column for each band](comparison.png)
 
 1. Select the callsign, category and band in the score row. Click **Compare**.
 2. Click **Open HamAward**, search for your callsign in **QSO Search** and choose the same category and band.
@@ -68,10 +78,14 @@ For an automatic comparison by UTC date, use **Open ADIF…** with your January 
 
 | Indicator or control | Meaning |
 | --- | --- |
-| Green stripe and **●** | Your receiver heard the marked call on this band and mode within the last three minutes. Hover for frequency, signal and UTC time. |
+| Green stripe and **●** | Your receiver heard the marked call on this band and mode within the last three minutes. Hover for the message, age, frequency, signal and UTC time. |
+| **CQ** | The latest local message from the activator was a CQ. |
+| **Amber ?** | Tentative local decode. Check the call before replying. The UDP highlighting option is separate. |
 | Plain callsign | HamAward reports activity, but there's no recent local decode for this combination. |
 | **Heard only** | Show only recent local decodes. |
 | **Show worked** and **✓** | Bring back active combinations already logged today. A tick marks each one. |
+
+The main window remembers its size and position when you close it. At startup, **OK** closes the January 2027 rules notice for this session. **Don’t show again** dismisses it for this edition.
 
 Use **A− / A+** to change list text size. Click the number to reset it to 14. **Pin** keeps the window on top. Switch between light and dark themes in **Options → Bands & modes**.
 
