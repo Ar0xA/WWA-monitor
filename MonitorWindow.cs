@@ -40,6 +40,7 @@ partial class MonitorWindow:Window
             Padding=new(12,5),Height=32};
         b.Click+=(_,_)=>action();return b;
     }
+    const int MinListSize=9,MaxListSize=24;
     readonly Settings cfg;
     readonly LogReader reader=new();
     TextBlock legend=null!,clock=null!,feed=null!,status=null!,count=null!,summary=null!,note=null!;
@@ -106,11 +107,11 @@ partial class MonitorWindow:Window
             if(args.Contains("--no-adif"))cfg.Files.RemoveAll(f=>!f.IsDecode);
             cfg.Light=!args.Contains("--dark");
             cfg.ByCall=args.Contains("--by-call");
-            if(args.Contains("--large"))cfg.ListSize=24;
-            if(args.Contains("--small"))cfg.ListSize=11;
+            if(args.Contains("--large"))cfg.ListSize=MaxListSize;
+            if(args.Contains("--small"))cfg.ListSize=MinListSize;
             if(args.Contains("--all"))cfg.SetVisible(new(Radio.Bands),new(Radio.Modes));
         }
-        cfg.ListSize=Math.Clamp(cfg.ListSize,11,24);
+        cfg.ListSize=Math.Clamp(cfg.ListSize,MinListSize,MaxListSize);
         using(var icon=typeof(Program).Assembly.GetManifestResourceStream("icon.png")!)Icon=new WindowIcon(icon);
         Title="WWA-monitor "+Updates.Display(Updates.Version);Width=728;Height=724;MinWidth=680;MinHeight=450;
         Topmost=cfg.Pin&&!smoke;
@@ -135,7 +136,7 @@ partial class MonitorWindow:Window
             highlights=new WsHighlights(cfg.WsPort,s=>{
                 var now=DateTime.UtcNow;
                 if(logDay!=now.Date || now-lastRead>TimeSpan.FromSeconds(12) || local.Logs==0 || local.PickHunter ||
-                    local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))){
+                    local.HasLogErrors){
                     WsStatus("Waiting for current ADIF logs");return false;
                 }
                 return roster.Calls.Contains(s.Call)&&!local.Worked.Contains(s);
@@ -218,7 +219,7 @@ partial class MonitorWindow:Window
         ToolTip.SetTip(smaller,"Smaller text");
         ToolTip.SetTip(reset,"Reset list text to 14");
         ToolTip.SetTip(larger,"Larger text");
-        paint.Add(()=>{smaller.IsEnabled=cfg.ListSize>11;larger.IsEnabled=cfg.ListSize<24;reset.Content=cfg.ListSize.ToString();});
+        paint.Add(()=>{smaller.IsEnabled=cfg.ListSize>MinListSize;larger.IsEnabled=cfg.ListSize<MaxListSize;reset.Content=cfg.ListSize.ToString();});
         switches.HorizontalAlignment=HorizontalAlignment.Right;
         top.Children.Add(GridOf("Auto,*",views,switches));
         top.Children.Add(GridOf("*,Auto",count,legend));
@@ -228,7 +229,7 @@ partial class MonitorWindow:Window
         DockPanel.SetDock(foot,Dock.Bottom);root.Children.Add(foot);
         scroll.Content=rows;root.Children.Add(scroll);
     }
-    void ResizeList(int size){cfg.ListSize=Math.Clamp(size,11,24);Update();}
+    void ResizeList(int size){cfg.ListSize=Math.Clamp(size,MinListSize,MaxListSize);Update();}
     void Update(){if(!smoke)saveFailed=!cfg.Save();RenderList();}
     readonly List<Action<DateTime>> ages=[];
     void Tick()
@@ -311,6 +312,10 @@ partial class MonitorWindow:Window
                 ClickNamed(this,"By call");
                 ClickNamed(this,"A+");
                 ClickNamed(this,"A−");
+                while(cfg.ListSize>MinListSize)ClickNamed(this,"A−");
+                if(cfg.ListSize!=9)throw new Exception("Minimum text size failed");
+                ClickNamed(this,"9");
+                if(cfg.ListSize!=14)throw new Exception("Text size reset failed");
                 ClickNamed(this,"By band");
                 ClickNamed(this,"Options…");
                 return;
@@ -342,9 +347,10 @@ partial class MonitorWindow:Window
         ToolTip.SetTip(status,rosterInfo+(nextRosterCheck==DateTime.MaxValue?"":$" · Next check {nextRosterCheck:HH:mm} UTC"));
         note.Text=saveFailed?"Can’t save preferences":
             local.WaitingForRewrite?"Log is shorter · keeping previous contacts while it settles. Hover for details.":
-            local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
+            local.HasLogErrors?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             local.PickHunter?"Select your callsign beside the points to filter your contacts.":
             local.IncompleteCalls.Length>0?"Missing mode or band in ADIF · check "+string.Join(", ",local.IncompleteCalls.Take(4))+(local.IncompleteCalls.Length>4?"…":""):
+            local.DecoderErrors>0?"Decode file unavailable · check ALL.TXT in Options → Log files.":
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             "";
         note.IsVisible=note.Text.Length>0;
@@ -357,7 +363,7 @@ partial class MonitorWindow:Window
         int hidden=slots.Count(Done);
         int needed=slots.Count-hidden;
         int stations=slots.Where(s=>!Done(s)).Select(s=>s.Call).Distinct().Count();
-        count.Text=local.PickHunter?"Select your callsign":local.Logs==0?$"{slots.Count} active  ·  Worked status unknown":local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase))
+        count.Text=local.PickHunter?"Select your callsign":local.Logs==0?$"{slots.Count} active  ·  Worked status unknown":local.HasLogErrors
             ? $"{needed} possible  ·  Check log files"
             : $"{needed} unworked today  ·  {stations} {(stations==1?"station":"stations")}";
         summary.Text=$"{hidden} worked today  ·  "+(cfg.AllBandsDay?"Once per callsign":"Per band and mode");

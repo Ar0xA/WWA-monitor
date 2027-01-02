@@ -30,6 +30,22 @@ static class Tests
             var log=reader.Read(files,now);
             check(Sounds(log,forty)&&log.PossiblyWorked(forty with {Mode="FT8"},today),"yesterday and other modes do not mute a fresh alert");
             check(log.WarningDetails().Contains("missing band or frequency"),"missing band tooltip");
+            var folder=Directory.CreateTempSubdirectory("wwa-alerts-");
+            try{
+                var good=new SourceFile(Path.Combine(folder.FullName,"ALL.TXT"));
+                var bad=new SourceFile(Path.Combine(folder.FullName,"missing","ALL.TXT"));
+                File.WriteAllText(good.Path,"270102_120005 7.047 Rx FT4 -13 0.1 230 CQ SX27W JO90");
+                var prefs=new Settings{SoundAlerts=true};
+                var sound=new HunterAlerts();
+                sound.Scan(reader.Read(files,now),prefs,now);
+                var available=reader.Read([files[0],good,bad],now.AddSeconds(5));
+                check(available.Heard.ContainsKey(forty)&&available.Errors.Count==1,"one working receiver and one unavailable");
+                check(sound.Scan(available,prefs,now.AddSeconds(5)),"working receiver should alert when another ALL.TXT is missing");
+                var blocked=new HunterAlerts();
+                blocked.Scan(reader.Read(files,now),prefs,now);
+                var uncertainLog=reader.Read([files[0],good,new SourceFile(Path.Combine(folder.FullName,"missing.adi"))],now.AddSeconds(5));
+                check(!blocked.Scan(uncertainLog,prefs,now.AddSeconds(5)),"missing ADIF still blocks sound");
+            }finally{File.Delete(Path.Combine(folder.FullName,"ALL.TXT"));folder.Delete();}
             var full=first+Q("PD3AN","SX27W");
             File.WriteAllText(path,full);
             reader=new();

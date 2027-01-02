@@ -74,7 +74,10 @@ partial class MonitorWindow
         values.Children.Add(Text("Today",13,Ink));values.Children.Add(today);
         var totalLabel=Text("Total",13,Ink);totalLabel.Margin=new(5,0,0,0);
         values.Children.Add(totalLabel);values.Children.Add(total);
-        var bar=Box(GridOf("*,Auto",values,filters),Panel,new Thickness(12,6,9,6),7);
+        // Keep long totals clear of the filters, including when Partial and the hunter picker are both visible.
+        var fit=new Viewbox{Child=values,StretchDirection=Avalonia.Media.StretchDirection.DownOnly,
+            HorizontalAlignment=HorizontalAlignment.Left,Margin=new(0,0,8,0)};
+        var bar=Box(GridOf("*,Auto",fit,filters),Panel,new Thickness(12,6,9,6),7);
         var calculate=ActionButton("Calculate score",()=>OpenOptions(true));
         calculate.Background=B(light?"#25587D":Sky);
         calculate.Foreground=B(Bg);
@@ -111,7 +114,7 @@ partial class MonitorWindow
             single.Text=choices[0];
             ToolTip.SetTip(single,local.Hunters.Length==0?"No station callsign detected in selected logs":choices[0]+" · detected from ADIF");
             var score=Score.Count(local.EventLog,roster.Calls,DateOnly.FromDateTime(DateTime.UtcNow),cfg.ScoreBand,cfg.ScoreCategory);
-            bool partial=local.IncompleteCalls.Length>0||local.Errors.Any(e=>!e.Contains("ALL.TXT",StringComparison.OrdinalIgnoreCase));
+            bool partial=local.IncompleteCalls.Length>0||local.HasLogErrors;
             compare.IsEnabled=!local.PickHunter;
             title.IsVisible=partial||(!station.IsVisible&&choices[0].Length<=7&&Bounds.Width>=720);
             title.Text=partial?"Partial":"Local pts";

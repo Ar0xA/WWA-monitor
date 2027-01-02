@@ -148,7 +148,7 @@ partial class MonitorWindow
         filter.TextChanged+=(_,_)=>{if(controls.IsVisible)Draw();};
         only.IsCheckedChanged+=(_,_)=>Draw();
         Review();
-        if(log.Errors.Count>0||log.IncompleteCalls.Length>0){notice.IsVisible=true;notice.Text="Check unavailable logs or missing ADIF bands and modes. Local contacts may be incomplete.";}
+        if(log.HasLogErrors||log.IncompleteCalls.Length>0){notice.IsVisible=true;notice.Text="Check unavailable logs or missing ADIF bands and modes. Local contacts may be incomplete.";}
         if(smoke)dialog.Opened+=async (_,_)=>{
             await Task.Delay(350);
             using var image=new RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height));

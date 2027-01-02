@@ -14,7 +14,7 @@ sealed class HunterAlerts
     DateTime lastSound;
     public bool Scan(Snapshot snapshot,Settings settings,DateTime now)
     {
-        bool ready=settings.SoundAlerts && snapshot.Logs>0 && !snapshot.PickHunter && snapshot.Errors.Count==0;
+        bool ready=settings.SoundAlerts && snapshot.Logs>0 && !snapshot.PickHunter && !snapshot.HasLogErrors;
         bool play=false;
         foreach(var (slot,h) in snapshot.Heard){
             if(h.LowConfidence)continue;

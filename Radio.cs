@@ -163,6 +163,8 @@ record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, in
 {
     public Contact[] Incomplete {get;init;}=[];
     public string[] IncompleteCalls {get;init;}=[];
+    public int DecoderErrors {get;init;}
+    public bool HasLogErrors=>Errors.Count>DecoderErrors;
     public bool WaitingForRewrite {get;init;}
     public bool PossiblyWorked(Slot slot,DateOnly today)=>Incomplete.Any(x=>
         x.Day==today && x.Slot.Call==slot.Call && (x.Slot.Band==0||x.Slot.Band==slot.Band)
@@ -208,7 +210,7 @@ class LogReader
         var heard=new Dictionary<Slot,Heard>();
         var incomplete=new HashSet<LoggedContact>();
         bool waiting=false;
-        int logs=0,decoders=0;
+        int logs=0,decoders=0,decoderErrors=0;
         var errors=new List<string>();
         var enabled=files.Where(f=>f.Enabled).ToArray();
         foreach(var removed in cache.Keys.Except(enabled.Select(f=>f.Path)).ToArray())
@@ -275,6 +277,7 @@ class LogReader
                     && now-unavailableSince[file.Path]<TimeSpan.FromSeconds(30)){
                     records.UnionWith(previous.EventLog);incomplete.UnionWith(previous.Incomplete);stations[file.Path]=previous.Stations;cached=true;
                 }
+                if(file.IsDecode)decoderErrors++;
                 errors.Add(file.Path+" — "+ex.Message+(cached?" (last reading retained)":""));
             }
         }
@@ -290,7 +293,7 @@ class LogReader
             if(qso.Day==DateOnly.FromDateTime(now))worked.Add(qso.Slot);
             if(qso.Day is {Year:2027,Month:1})contacts.Add(qso);
         }
-        return new(worked,heard,logs,decoders,errors){WaitingForRewrite=waiting,Incomplete=issues,
+        return new(worked,heard,logs,decoders,errors){WaitingForRewrite=waiting,DecoderErrors=decoderErrors,Incomplete=issues,
             IncompleteCalls=issues.Select(x=>x.Slot.Call).Distinct().ToArray(),EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
     }
 }
