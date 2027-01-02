@@ -4,11 +4,11 @@ Find active [World Wide Award](https://hamaward.cloud/wwa/award) stations you ca
 
 **[Download for Windows or Linux](https://github.com/Ar0xA/WWA-monitor/releases/latest)** · [Quick start](#quick-start) · [Compare with HamAward](#compare-with-hamaward) · [WS and WSJT-X highlighting](#ws-and-wsjt-x-highlighting) · [Troubleshooting](#troubleshooting)
 
-![WWA-monitor RC3 showing six locally heard activators on 20 m FT8 and a CQ from IR0AWW](screenshot.png)
+![WWA-monitor RC4 shows II5WWA heard locally on 20 m FT2](screenshot.png)
 
-**Where should I tune?** In this example, start on **20 m FT8**. Your receiver heard six activators there. **IR0AWW** was calling CQ in its latest decode. Hover to check when you heard it, or click **Heard only** to hide stations reported only online.
+**Where should I tune?** Start with **20 m FT2** in this example. The green dot means the receiver recently heard **II5WWA**. Hover to see the last message and its age. Click **Heard only** to hide stations reported only online.
 
-**[What’s new in 1.0.0 RC3](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.3)** · CQ labels, tentative decode markers, optional sound alerts, clearer log warnings and saved window position.
+**[What’s new in RC4](https://github.com/Ar0xA/WWA-monitor/releases/tag/v1.0.0-rc.4)** · Open scoring rules from Options, shrink the list to size 9 and hover over log warnings to see which contacts need attention. RC4 also improves alerts and keeps worked stations from briefly reappearing during log rewrites.
 
 Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Report a problem](https://github.com/Ar0xA/WWA-monitor/issues)
 
@@ -28,13 +28,19 @@ Made by [PD3AN](https://www.qrz.com/db/PD3AN) · [Report a problem](https://gith
 
 In **Options → Bands & modes**, enable **Sound for newly heard unworked activators** and click **Save**. Use **Test sound** to check playback.
 
-![RC3 band and mode settings with the optional sound alert and Test sound button](options.png)
+![RC4 band and mode settings with the optional sound alert and Test sound button](options.png)
 
 Alerts are off by default. They require a working ADIF log and local decodes. They follow your selected bands and modes and stay silent for tentative signals. You won't get a burst of alerts at startup. A repeat alert requires five minutes of silence for the same call, band and mode. Signals arriving within ten seconds share one alert.
 
 Windows uses a system sound. Linux uses canberra-gtk-play or a freedesktop message sound through paplay or pw-play.
 
+A missing decoder file no longer silences a working receiver. An unavailable ADIF log still pauses alerts because worked status may be incomplete. A contact with missing details can suppress an alert only for the selected hunter and a matching call, UTC day, band and mode, using the fields available.
+
 ## Your points
+
+Open **Options → Bands & modes → Scoring rules** to check the points per contact, even if you dismissed the startup notice. SSB has its own row.
+
+![January 2027 scoring rules showing CW at 10 points, SSB at 5, RTTY and PSK at 5, and FT8, FT4 and FT2 at 2](rules.png)
 
 You can browse activity without a log. To enable scoring and worked status, click **Calculate score**, select one or more ADIF files in **Log files**, then click **Save**.
 
@@ -42,7 +48,11 @@ You can browse activity without a log. To enable scoring and worked status, clic
 | --- | --- |
 | **Worked status unknown** | No usable ADIF is available. An empty file needs at least one complete contact with a callsign and date. UDP highlighting waits for log data. |
 | **0 points** | A log loaded successfully, but no contacts qualify for the selected callsign, band, mode and period. |
-| **Partial** | A log is unavailable or an activator record lacks a usable band or mode. Check the indicated calls in your logger. Check **Options → Log files**. During an incomplete rewrite, the monitor can retain the previous contacts for up to 30 seconds. |
+| **Partial** | A log is unavailable, a rewrite is in progress or a contact lacks a usable band or mode. Hover over the warning for details. |
+
+**If a log gets shorter**, RC4 keeps the last reading while it waits for the file to stay unchanged for 12 seconds. This gives the logger time to finish rewriting it. A missing or unfinished log can retain its previous contacts for up to 30 seconds within the same UTC day.
+
+**If a contact is incomplete**, hover over the warning to see the callsign, UTC date and missing fields. Correct the band or frequency and the mode or submode in your logger, then save or re-export the file.
 
 The score row shows your callsign, **Today** (UTC) and **Total** (January 2027). Choose **Mixed**, **SSB**, **CW** or **DIGI** and a band to filter both numbers. Choose **Mixed** and **All bands** to return to the overall score. Hover over the numbers for QSO counts. These local estimates do not determine official credit or eligibility for a ranking.
 
@@ -61,14 +71,16 @@ The score filters are independent of the live station list. A contact remains in
 
 #### Manual review
 
-![RC3 review table with callsigns down the left and a column for each band](comparison.png)
+![RC4 review table with callsigns down the left and a column for each band](comparison.png)
 
 1. Select the callsign, category and band in the score row. Click **Compare**.
 2. Click **Open HamAward**, search for your callsign in **QSO Search** and choose the same category and band.
 3. Review the tables side by side. The monitor starts with your local contacts. Click a band cell to check or uncheck modes until it matches the website. **My calls** narrows the list to calls in your log or review. Turn it off to add a missing station.
 4. Click **Differences** to see what you changed, grouped by band and mode. **Review table** returns to the editable view. Closing the window discards the review.
 
-**Zero differences at the start means the review still matches your local log.** The app does not fetch your online score. Each combination counts once in this table, even when you earned points for it on several days.
+The screenshots show **192 total points** in the main window and **160 points** in manual review. The main score includes repeat contacts on different UTC days. The manual table counts each call, band and mode combination once across the event.
+
+**Zero differences at the start means the review still matches your local log.** The app does not fetch your online score.
 
 #### Automatic comparison from an export
 
@@ -87,7 +99,7 @@ For an automatic comparison by UTC date, use **Open ADIF…** with your January 
 
 The main window remembers its size and position when you close it. At startup, **OK** closes the January 2027 rules notice for this session. **Don’t show again** dismisses it for this edition.
 
-Use **A− / A+** to change list text size. Click the number to reset it to 14. **Pin** keeps the window on top. Switch between light and dark themes in **Options → Bands & modes**.
+Use **A− / A+** to change list text size from 9 to 24. Click the number to reset it to 14. **Pin** keeps the window on top. Switch between light and dark themes in **Options → Bands & modes**.
 
 ## WS and WSJT-X highlighting
 

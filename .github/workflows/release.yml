@@ -45,6 +45,7 @@ jobs:
           if [[ -n "$REBUILD_TAG" ]]; then test "v$version" = "$REBUILD_TAG"; fi
           dotnet publish -c Release -r "$RID" --self-contained true -o package
           cp README.md icon.png screenshot.png options.png comparison.png ws-highlight.png package/
+          if [[ -f rules.png ]]; then cp rules.png package/; fi
       - name: Test Windows build
         if: matrix.rid == 'win-x64'
         shell: pwsh
@@ -61,7 +62,7 @@ jobs:
           xvfb-run -a ./package/WWA-monitor --smoke-test --update-preview --rules-preview --placement-test
       - name: Package Linux
         if: runner.os == 'Linux'
-        run: tar -czf WWA-monitor-${{ matrix.rid }}.tar.gz -C package WWA-monitor README.md icon.png screenshot.png options.png comparison.png ws-highlight.png
+        run: (cd package && tar -czf ../WWA-monitor-${{ matrix.rid }}.tar.gz WWA-monitor README.md *.png)
       - name: Package Windows
         if: runner.os == 'Windows'
         run: Compress-Archive -Path package/* -DestinationPath WWA-monitor-${{ matrix.rid }}.zip
@@ -103,8 +104,8 @@ jobs:
           fi
           flags=()
           title="${TAG#v}"
-          if [[ "$TAG" == v1.0.0-rc.3 ]]; then
-            title="1.0.0 RC3"
+          if [[ "$TAG" == v1.0.0-rc.4 ]]; then
+            title="1.0.0 RC4"
             flags+=(--latest)
           elif [[ "$TAG" == *-* ]]; then
             flags+=(--prerelease)
@@ -112,12 +113,13 @@ jobs:
           gh release create "$TAG" --verify-tag "${flags[@]}" --title "WWA-monitor $title" \
             --notes "**January 2027 World Wide Award**
 
-          - See which activators last called **CQ**. Hover to check the decoded message and how long ago you heard it. Amber **?** marks tentative signals.
-          - Turn on sound alerts in **Options → Bands & modes** for newly heard unworked activators. Tentative decodes stay silent. A repeat alert requires five minutes of silence on that band and mode.
-          - Check warnings for incomplete ADIF records. A blank station callsign now falls back to the operator.
-          - The main window remembers its size and position. You can dismiss the rules notice for this edition.
+          - Open **Options → Bands & modes → Scoring rules** at any time. SSB now has its own 5-point row.
+          - Use **A−** down to size 9. Click the size to reset to 14. Large scores stay visible in narrow windows.
+          - Hover over incomplete ADIF warnings for the callsign, date and missing fields. Warnings follow the selected hunter.
+          - A shorter log must stay stable for 12 seconds before it replaces the previous reading. This helps keep worked stations hidden during rewrites.
+          - Yesterday’s incomplete contacts no longer mute today’s alerts. A missing decoder file no longer silences another working receiver.
 
-          ![RC3 showing a local CQ on 20 m FT8](https://raw.githubusercontent.com/Ar0xA/WWA-monitor/$TAG/screenshot.png)
+          ![RC4 scoring rules](https://raw.githubusercontent.com/Ar0xA/WWA-monitor/$TAG/rules.png)
 
           Scores are local estimates. HamAward determines official credit.
 
