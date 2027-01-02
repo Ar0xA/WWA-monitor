@@ -22,7 +22,7 @@ sealed class HunterAlerts
             lastSeen[slot]=h.Utc;
             if(ready && fresh && lastScan is DateTime scan && now-scan<TimeSpan.FromSeconds(30)
                 && now-h.Utc<TimeSpan.FromSeconds(30) && settings.Matches(slot)
-                && !settings.Done(slot,snapshot.Worked) && !snapshot.IncompleteCalls.Contains(slot.Call))
+                && !settings.Done(slot,snapshot.Worked) && !snapshot.PossiblyWorked(slot,DateOnly.FromDateTime(now)))
                 play=true;
         }
         lastScan=now;
@@ -59,9 +59,10 @@ partial class MonitorWindow
 {
     readonly HunterAlerts alerts=new();
     const string Edition="2027-01";
-    async void ShowRules()
+    async void ShowRules(Window? owner=null)
     {
-        if((smoke&&!Environment.GetCommandLineArgs().Contains("--rules-preview"))||cfg.DismissedRules==Edition)return;
+        bool startup=owner==null;
+        if(startup&&((smoke&&!Environment.GetCommandLineArgs().Contains("--rules-preview"))||cfg.DismissedRules==Edition))return;
         var dialog=new Window{Title="WWA-monitor",Icon=Icon,Width=448,SizeToContent=SizeToContent.Height,
             CanResize=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,Background=B(Bg),Topmost=Topmost};
         var detail=Text("This version follows the January 2027 rules of the World Wide Award (WWA).",15,Ink,true);
@@ -74,15 +75,20 @@ partial class MonitorWindow
         var ok=ActionButton("OK",dialog.Close);
         ok.IsDefault=true;ok.MinWidth=84;ok.Background=B(light?"#25587D":Sky);ok.Foreground=B(Bg);
         var actions=Row();actions.HorizontalAlignment=HorizontalAlignment.Right;
-        actions.Children.Add(hide);actions.Children.Add(ok);
-        dialog.Content=new StackPanel{Spacing=14,Margin=new(22),Children={detail,body,credit,actions}};
+        if(startup)actions.Children.Add(hide);
+        actions.Children.Add(ok);
+        var points=new StackPanel{Spacing=8};
+        foreach(var (label,mode) in new[]{("CW","CW"),("SSB, RTTY, PSK","SSB"),("FT8, FT4, FT2","FT8")})
+            points.Children.Add(GridOf("*,Auto",Text(label,14),Text($"{Score.Points(mode)} points",14,Sky,true)));
+        dialog.Content=new StackPanel{Spacing=14,Margin=new(22),Children={detail,body,
+            Box(points,Panel,new Thickness(12),6),credit,actions}};
         if(smoke)dialog.Opened+=async (_,_)=>{
             await Task.Delay(350);
             using var image=new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)dialog.Bounds.Width,(int)dialog.Bounds.Height));
             image.Render(dialog);image.Save("rules-preview.png");
-            ClickNamed(dialog,"Don’t show again");
-            if(cfg.DismissedRules!=Edition)throw new Exception("Rules dismissal failed");
+            ClickNamed(dialog,startup?"Don’t show again":"OK");
+            if(startup&&cfg.DismissedRules!=Edition)throw new Exception("Rules dismissal failed");
         };
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner??this);
     }
 }

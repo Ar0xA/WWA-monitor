@@ -1,10 +1,58 @@
 namespace Wwa;
 static class Tests
 {
+    static void RewriteAndAlertChecks(Action<bool,string> check)
+    {
+        var path=Path.GetTempFileName();
+        try{
+            var now=new DateTime(2027,1,2,12,0,0,DateTimeKind.Utc);
+            var today=DateOnly.FromDateTime(now);
+            SourceFile[] files=[new(path)];
+            var reader=new LogReader();
+            string Q(string station,string call,string mode="FT8",string date="20270102",string band="20m")=>
+                $"<STATION_CALLSIGN:{station.Length}>{station}<CALL:{call.Length}>{call}<QSO_DATE:8>{date}<BAND:{band.Length}>{band}<MODE:{mode.Length}>{mode}<EOR>";
+            string first=Q("PD3AN","EM0WWA");
+            File.WriteAllText(path,first+Q("W1ABC","SX27W",""));
+            var mine=reader.Read(files,now,null,"PD3AN");
+            var theirs=reader.Read(files,now,null,"W1ABC");
+            check(mine.Incomplete.Length==0&&theirs.IncompleteCalls.SequenceEqual(["SX27W"])&&theirs.Worked.Count==0,"warnings follow the selected hunter");
+            check(theirs.WarningDetails().Contains("20 m · missing mode")&&theirs.WarningDetails().Contains(today.ToString("dd MMM")),"warning describes missing field");
+            bool Sounds(Snapshot log,Slot slot){
+                var prefs=new Settings{SoundAlerts=true};
+                var alert=new HunterAlerts();
+                alert.Scan(log,prefs,now);
+                log.Heard[slot]=new(now.AddSeconds(5),"7.047",0);
+                return alert.Scan(log,prefs,now.AddSeconds(5));
+            }
+            Slot forty=new("SX27W",40,"FT4");
+            check(Sounds(theirs,forty)&&theirs.PossiblyWorked(forty with {Band=20},today),"known band limits incomplete contact");
+            File.WriteAllText(path,first+Q("PD3AN","SX27W","","20270101")+Q("PD3AN","SX27W","FT8",band:""));
+            var log=reader.Read(files,now);
+            check(Sounds(log,forty)&&log.PossiblyWorked(forty with {Mode="FT8"},today),"yesterday and other modes do not mute a fresh alert");
+            check(log.WarningDetails().Contains("missing band or frequency"),"missing band tooltip");
+            var full=first+Q("PD3AN","SX27W");
+            File.WriteAllText(path,full);
+            reader=new();
+            reader.Read(files,now);
+            File.WriteAllText(path,first);
+            var paused=reader.Read(files,now.AddSeconds(4));
+            check(paused.WaitingForRewrite&&paused.Worked.Count==2&&paused.EventLog.Count==2,"no transient unworked slot");
+            File.WriteAllText(path,full);
+            var recovered=reader.Read(files,now.AddSeconds(8));
+            check(!recovered.WaitingForRewrite&&recovered.Errors.Count==0&&recovered.Worked.Count==2,"full rewrite restores immediately");
+            File.WriteAllText(path,first);
+            reader.Read(files,now.AddSeconds(10));
+            File.WriteAllText(path,first+" ");
+            check(reader.Read(files,now.AddSeconds(21)).WaitingForRewrite&&reader.Read(files,now.AddSeconds(23)).WaitingForRewrite,"changes restart stability timer");
+            check(reader.Read(files,now.AddDays(1)).Worked.Count==0,"rewrite cannot retain yesterday’s worked slots");
+            Console.WriteLine("Passed RC4 hunter isolation, warning details, alert scope and log rewrite checks");
+        }finally{File.Delete(path);}
+    }
     public static async Task<int> Run(string[] args)
     {
         void Check(bool ok,string name){if(!ok)throw new Exception(name);}
         ComparisonTests.Run();
+        RewriteAndAlertChecks(Check);
         var time=new DateTime(2027,1,1,12,0,0,DateTimeKind.Utc);
         var target=new Slot("EM0WWA",20,"FT8");
         var tentative=Radio.ParseDecodes("270101_115945 14.074 Rx FT8 -14 0.1 230 CQ DX EM0WWA JO90 ?",time)[target];
@@ -27,10 +75,10 @@ static class Tests
         snapshot.Heard[secondSlot]=signal with {Utc=time.AddSeconds(315)};
         snapshot.Worked.Add(secondSlot);
         Check(!alerts.Scan(snapshot,prefs,time.AddSeconds(315)),"no worked alert");
-        var missing=new HashSet<string>();
+        var missing=new HashSet<LoggedContact>();
         var stations=new HashSet<string>();
         Radio.ParseLog("<CALL:6>EM0WWA<BAND:3>20m<QSO_DATE:8>20270101<STATION_CALLSIGN:0><OPERATOR:5>PD3AN<EOR>",time,null,stations,true,missing);
-        Check(stations.SetEquals(["PD3AN"])&&missing.Contains("EM0WWA"),"missing mode and blank station");
+        Check(stations.SetEquals(["PD3AN"])&&missing.Single().Qso.Slot.Call=="EM0WWA","missing mode and blank station");
         var placed=new Placement(-5000,3500,2000,1100,true).Fit(new Avalonia.PixelRect(0,0,1920,1080),1.5);
         Check(placed==new Placement(0,0,1280,720,true),"restore visible on smaller display");
         Console.WriteLine("Passed RC3 decode, sound, ADIF and placement checks");
@@ -121,9 +169,15 @@ static class Tests
             Check(probe.Read(sampleFiles,now).Worked.Count==2,"log populated");
             File.WriteAllText(inputs[3].Path,qso+"<call:6>EM0WWA");
             var incomplete=probe.Read(sampleFiles,now);
-            Check(incomplete.Logs==0&&incomplete.Errors.Count==1&&incomplete.Worked.Count==2,"incomplete rewrite preserves previous calls");
+            Check(incomplete.WaitingForRewrite&&incomplete.Errors.Count==1&&incomplete.Worked.Count==2,"incomplete rewrite preserves previous calls");
+            var stillIncomplete=probe.Read(sampleFiles,now.AddSeconds(12));
+            Check(stillIncomplete.Logs==0&&stillIncomplete.Errors.Count==1&&stillIncomplete.Worked.Count==2,"never accept an unfinished shorter log");
             File.WriteAllText(inputs[3].Path,qso);
-            Check(probe.Read(sampleFiles,now).Logs==1&&probe.Read(sampleFiles,now).Worked.Count==1,"recover after rewrite");
+            var pending=probe.Read(sampleFiles,now);
+            Check(pending.WaitingForRewrite&&pending.Worked.Count==2&&pending.Errors.Count==1,"shorter complete EOR retains previous contacts");
+            Check(probe.Read(sampleFiles,now.AddSeconds(11)).Worked.Count==2,"no early removal");
+            var settled=probe.Read(sampleFiles,now.AddSeconds(12));
+            Check(settled.Logs==1&&settled.Worked.Count==1&&!settled.WaitingForRewrite&&settled.Errors.Count==0,"accept stable shorter log");
             var combined=read.Read(inputs,now);
             Check(combined.Logs==4 && combined.Worked.SetEquals([new("EM0WWA",20,"FT4"),new("EM0WWA",20,"CW"),new("EM0WWA",20,"SSB")]),"multi-logger merge");
             Score Points(Snapshot snapshot,DateTime utc,string category="Mixed",int band=0)=>

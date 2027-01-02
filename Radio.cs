@@ -39,7 +39,7 @@ static class Radio
     };
     static int FromFrequency(string value) => double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out var f)?Band(f):0;
     static readonly Regex Tag=new(@"<(\w+)(?::(\d+)(?::[^>]*)?)?>",RegexOptions.Compiled);
-    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null,bool validate=false,HashSet<string>? incomplete=null)
+    public static HashSet<Slot> ParseLog(string data, DateTime utc, HashSet<LoggedContact>? eventLog=null,HashSet<string>? stations=null,bool validate=false,HashSet<LoggedContact>? incomplete=null)
     {
         string day=utc.ToString("yyyyMMdd",CultureInfo.InvariantCulture);
         var result=new HashSet<Slot>();
@@ -72,7 +72,7 @@ static class Radio
                     if((mode.Length==0 || band==0) && (band==0 || Bands.Contains(band)) &&
                        (mode.Length==0 || Modes.Contains(mode)) && date.StartsWith("202701",StringComparison.Ordinal) &&
                        DateOnly.TryParseExact(date,"yyyyMMdd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var recorded)
-                       && recorded<=DateOnly.FromDateTime(utc))incomplete?.Add(call.ToUpperInvariant());
+                       && recorded<=DateOnly.FromDateTime(utc))incomplete?.Add(new(station,new(recorded,new(call.ToUpperInvariant(),band,mode))));
                     if(Modes.Contains(mode) && Bands.Contains(band)){
                         var slot=new Slot(call.ToUpperInvariant(),band,mode);
                         if(date==day)result.Add(slot);
@@ -161,7 +161,27 @@ static class Radio
 record struct LoggedContact(string Station,Contact Qso);
 record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, int Decoders, List<string> Errors)
 {
+    public Contact[] Incomplete {get;init;}=[];
     public string[] IncompleteCalls {get;init;}=[];
+    public bool WaitingForRewrite {get;init;}
+    public bool PossiblyWorked(Slot slot,DateOnly today)=>Incomplete.Any(x=>
+        x.Day==today && x.Slot.Call==slot.Call && (x.Slot.Band==0||x.Slot.Band==slot.Band)
+        && (x.Slot.Mode.Length==0||x.Slot.Mode==slot.Mode));
+
+    public string WarningDetails(){
+        var lines=Errors.Take(3).ToList();
+        if(Incomplete.Length>0){
+            lines.Add("Excluded from scoring until corrected in your logger (UTC).");
+            foreach(var (day,slot) in Incomplete.Take(6)){
+                string band=slot.Band==0?"missing band or frequency":slot.Band+" m";
+                string mode=slot.Mode.Length==0?"missing mode":slot.Mode;
+                lines.Add($"{day:dd MMM} · {slot.Call} · {band} · {mode}");
+            }
+            if(Incomplete.Length>6)lines.Add($"And {Incomplete.Length-6} more…");
+            lines.Add("Check BAND or FREQ and MODE or SUBMODE. Save or re-export the log to refresh.");
+        }
+        return string.Join("\n",lines);
+    }
     public HashSet<Contact> EventLog {get;init;}=[];
     public Dictionary<string,string[]> Stations {get;init;}=new();
     public string[] Hunters {get;init;}=[];
@@ -170,8 +190,10 @@ record Snapshot(HashSet<Slot> Worked, Dictionary<Slot,Heard> Heard, int Logs, in
 }
 class LogReader
 {
-    record Cached(long Size, DateTime Modified, DateTime Day, Dictionary<Slot,Heard> Heard,HashSet<LoggedContact> EventLog,string[] Stations,HashSet<string> Incomplete);
+    record Cached(long Size, DateTime Modified, DateTime Day, Dictionary<Slot,Heard> Heard,HashSet<LoggedContact> EventLog,string[] Stations,HashSet<LoggedContact> Incomplete);
     readonly Dictionary<string,Cached> cache=new();
+    // A logger can pause after a complete EOR while replacing a log.
+    readonly Dictionary<string,(long Size,DateTime Modified,DateTime Since)> shrinking=new();
     readonly Dictionary<string,DateTime> unavailableSince=new();
     IReadOnlySet<string>? lastRoster;
     public Snapshot Read(IEnumerable<SourceFile> files, DateTime now,IReadOnlySet<string>? teams=null,string hunter="")
@@ -184,13 +206,14 @@ class LogReader
         var records=new HashSet<LoggedContact>();
         var stations=new Dictionary<string,string[]>();
         var heard=new Dictionary<Slot,Heard>();
-        var incomplete=new HashSet<string>();
+        var incomplete=new HashSet<LoggedContact>();
+        bool waiting=false;
         int logs=0,decoders=0;
         var errors=new List<string>();
         var enabled=files.Where(f=>f.Enabled).ToArray();
         foreach(var removed in cache.Keys.Except(enabled.Select(f=>f.Path)).ToArray())
         {
-            cache.Remove(removed);unavailableSince.Remove(removed);
+            cache.Remove(removed);unavailableSince.Remove(removed);shrinking.Remove(removed);
         }
         foreach(var file in enabled)
         {
@@ -198,23 +221,43 @@ class LogReader
             {
                 var info=new FileInfo(file.Path);
                 if(!info.Exists)throw new FileNotFoundException("File not found");
-                if(!cache.TryGetValue(file.Path,out var c) || c.Day!=now.Date || c.Modified!=info.LastWriteTimeUtc || c.Size!=info.Length)
+                cache.TryGetValue(file.Path,out var c);
+                bool shorter=!file.IsDecode && c!=null && c.Day==now.Date && info.Length<c.Size;
+                if(!shorter)shrinking.Remove(file.Path);
+                if(c==null || c.Day!=now.Date || c.Modified!=info.LastWriteTimeUtc || c.Size!=info.Length)
                 {
+                    if(shorter){
+                        if(!shrinking.TryGetValue(file.Path,out var candidate) || candidate.Size!=info.Length ||
+                            candidate.Modified!=info.LastWriteTimeUtc || now<candidate.Since)
+                            shrinking[file.Path]=candidate=(info.Length,info.LastWriteTimeUtc,now);
+                        if(now-candidate.Since<TimeSpan.FromSeconds(12)){
+                            waiting=true;
+                            errors.Add(file.Path+" — Log became shorter. Keeping the last reading until the file is stable for 12 seconds.");
+                            unavailableSince.TryAdd(file.Path,now);
+                            logs++;
+                            stations[file.Path]=c!.Stations;
+                            records.UnionWith(c.EventLog);
+                            incomplete.UnionWith(c.Incomplete);
+                            continue;
+                        }
+                    }
                     using var stream=new FileStream(file.Path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
                     if(file.IsDecode && stream.Length>524288) stream.Seek(-524288,SeekOrigin.End);
                     using var reader=new StreamReader(stream);
                     var text=reader.ReadToEnd();
-                    if(!file.IsDecode && c!=null && info.Length<c.Size &&
-                       !text.AsSpan().TrimEnd().EndsWith("<eor>",StringComparison.OrdinalIgnoreCase))
+                    if(shorter && !text.AsSpan().TrimEnd().EndsWith("<eor>",StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("Log is shorter and incomplete. Waiting for the logger.");
                     var eventLog=new HashSet<LoggedContact>();
                     var identities=new HashSet<string>();
-                    var missing=new HashSet<string>();
+                    var missing=new HashSet<LoggedContact>();
                     if(!file.IsDecode)Radio.ParseLog(text,now,eventLog,identities,validate:true,incomplete:missing);
                     c=new(info.Length,info.LastWriteTimeUtc,now.Date,file.IsDecode?Radio.ParseDecodes(text,now,teams):[],
                         eventLog,identities.Order().ToArray(),missing);
-                    if(stream.Length<info.Length)throw new IOException("Log is changing. Retrying…");
+                    if(stream.Length<info.Length || (shorter && (stream.Length!=info.Length ||
+                        File.GetLastWriteTimeUtc(file.Path)!=info.LastWriteTimeUtc)))
+                        throw new IOException("Log is changing. Retrying…");
                     cache[file.Path]=c;
+                    shrinking.Remove(file.Path);
                 }
                 unavailableSince.Remove(file.Path);
                 if(file.IsDecode) decoders++; else logs++;
@@ -225,24 +268,29 @@ class LogReader
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {
+                if(ex is not InvalidDataException)shrinking.Remove(file.Path);
                 unavailableSince.TryAdd(file.Path,now);
                 bool cached=false;
                 if(!file.IsDecode && cache.TryGetValue(file.Path,out var previous) && previous.Day==now.Date
                     && now-unavailableSince[file.Path]<TimeSpan.FromSeconds(30)){
-                    records.UnionWith(previous.EventLog);stations[file.Path]=previous.Stations;cached=true;
+                    records.UnionWith(previous.EventLog);incomplete.UnionWith(previous.Incomplete);stations[file.Path]=previous.Stations;cached=true;
                 }
                 errors.Add(file.Path+" — "+ex.Message+(cached?" (last reading retained)":""));
             }
         }
-        var hunters=records.Select(x=>x.Station).Where(x=>x.Length>0).Distinct().Order().ToArray();
+        var hunters=records.Concat(incomplete.Where(x=>(teams??Radio.Teams).Contains(x.Qso.Slot.Call))).Select(x=>x.Station).Where(x=>x.Length>0).Distinct().Order().ToArray();
         if(hunters.Length==0)hunters=stations.Values.SelectMany(x=>x).Distinct().Order().ToArray();
         if(string.IsNullOrEmpty(hunter)&&hunters.Length==1)hunter=hunters[0];
+        bool Selected(string station)=>station.Length==0 ? hunters.Length<=1 : station==hunter;
+        var issues=incomplete.Where(x=>Selected(x.Station)&&(teams??Radio.Teams).Contains(x.Qso.Slot.Call))
+            .Select(x=>x.Qso).Distinct().OrderByDescending(x=>x.Day).ThenBy(x=>x.Slot.Call).ToArray();
         var contacts=new HashSet<Contact>();
         foreach(var (station,qso) in records){
-            if(station!=hunter && (station!=""||hunters.Length>1))continue;
+            if(!Selected(station))continue;
             if(qso.Day==DateOnly.FromDateTime(now))worked.Add(qso.Slot);
             if(qso.Day is {Year:2027,Month:1})contacts.Add(qso);
         }
-        return new(worked,heard,logs,decoders,errors){IncompleteCalls=incomplete.Where((teams??Radio.Teams).Contains).Order().ToArray(),EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
+        return new(worked,heard,logs,decoders,errors){WaitingForRewrite=waiting,Incomplete=issues,
+            IncompleteCalls=issues.Select(x=>x.Slot.Call).Distinct().ToArray(),EventLog=contacts,Stations=stations,Hunters=hunters,Hunter=hunter};
     }
 }

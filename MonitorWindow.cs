@@ -340,13 +340,18 @@ partial class MonitorWindow:Window
             fetched==DateTime.MinValue?"Connecting to HamAward…":"●  HamAward  "+fetched.ToString("HH:mm:ss")+" UTC";
         status.Text=$"{roster.Calls.Count} activators  ·  {local.Logs} ADIF  ·  {local.Decoders} ALL.TXT  ·  00:00 UTC reset";
         ToolTip.SetTip(status,rosterInfo+(nextRosterCheck==DateTime.MaxValue?"":$" · Next check {nextRosterCheck:HH:mm} UTC"));
-        note.Text=saveFailed?"Can’t save preferences":local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
+        note.Text=saveFailed?"Can’t save preferences":
+            local.WaitingForRewrite?"Log is shorter · keeping previous contacts while it settles. Hover for details.":
+            local.Errors.Count>0?"File unavailable · check Options → Log files. Worked status may be incomplete.":
             local.PickHunter?"Select your callsign beside the points to filter your contacts.":
             local.IncompleteCalls.Length>0?"Missing mode or band in ADIF · check "+string.Join(", ",local.IncompleteCalls.Take(4))+(local.IncompleteCalls.Length>4?"…":""):
             cfg.HeardOnly && local.Decoders==0?"Heard only needs an ALL.TXT file. Add one under Options → Log files.":
             "";
         note.IsVisible=note.Text.Length>0;
-        ToolTip.SetTip(note,local.IncompleteCalls.Length>0?"Incomplete activator records · "+string.Join(", ",local.IncompleteCalls):note.Text);
+        if(note.IsVisible){
+            var details=local.WarningDetails();
+            ToolTip.SetTip(note,new TextBlock{MaxWidth=440,TextWrapping=TextWrapping.Wrap,Text=details.Length>0?details:note.Text});
+        }
         var slots=online.Union(local.Heard.Keys).Where(cfg.Matches).Where(s=>!cfg.HeardOnly||local.Heard.ContainsKey(s)).ToList();
         bool Done(Slot s)=>cfg.Done(s,local.Worked);
         int hidden=slots.Count(Done);
@@ -515,7 +520,8 @@ partial class MonitorWindow:Window
         content.Children.Add(Group("Modes",Radio.Modes,modes,""));
         var daily=Text("By default, each band and mode counts separately. Resets at 00:00 UTC.",13,Muted);
         daily.TextWrapping=TextWrapping.Wrap;
-        content.Children.Add(new StackPanel{Children={once,daily}});content.Children.Add(theme);
+        content.Children.Add(new StackPanel{Children={once,daily}});var rules=ActionButton("Scoring rules",()=>ShowRules(dialog));
+        content.Children.Add(GridOf("*,Auto",theme,rules));
         var interval=new ComboBox{ItemsSource=new[]{"At startup and every hour","At startup and midnight UTC","At startup only"},
             SelectedIndex=Enum.IsDefined(cfg.ActivatorChecks)?(int)cfg.ActivatorChecks:0,MinWidth=285};
         var sound=new CheckBox{Content="Sound for newly heard unworked activators",IsChecked=cfg.SoundAlerts};
@@ -646,6 +652,8 @@ partial class MonitorWindow:Window
             if(logFiles && tabs.SelectedIndex!=1)throw new Exception("Calculate score did not open Log files");
             if(exercise){
                 await Task.Delay(300);
+                ClickNamed(dialog,"Scoring rules");
+                await Task.Delay(650);
                 ClickNamed(dialog,"FT only");
                 ClickNamed(dialog,"80 m");
                 theme.IsChecked=!theme.IsChecked;
