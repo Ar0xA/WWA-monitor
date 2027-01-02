@@ -78,7 +78,7 @@ partial class MonitorWindow
         if(startup)actions.Children.Add(hide);
         actions.Children.Add(ok);
         var points=new StackPanel{Spacing=8};
-        foreach(var (label,mode) in new[]{("CW","CW"),("SSB, RTTY, PSK","SSB"),("FT8, FT4, FT2","FT8")})
+        foreach(var (label,mode) in new[]{("CW","CW"),("SSB","SSB"),("RTTY, PSK","RTTY"),("FT8, FT4, FT2","FT8")})
             points.Children.Add(GridOf("*,Auto",Text(label,14),Text($"{Score.Points(mode)} points",14,Sky,true)));
         dialog.Content=new StackPanel{Spacing=14,Margin=new(22),Children={detail,body,
             Box(points,Panel,new Thickness(12),6),credit,actions}};
